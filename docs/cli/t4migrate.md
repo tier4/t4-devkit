@@ -36,6 +36,7 @@ The dataset version is given by the caller: Web.Auto assigns it when the new ver
 
 - Tables are converted as described in [Loading 0.x Datasets](../schema/v1/index.md#loading-0x-datasets).
 - Each LiDAR channel becomes one Parquet file, one row group per frame (or the point files are copied with `--keep-pointclouds`, which point labels do not allow):
+  - frames stored in a [t4pack](./t4pack.md) (`data/<CHANNEL>.pack`, loose `.pcd.bin` deleted) are read from the pack, with the same result; `--keep-pointclouds` needs the loose files;
   - fields get their 1.0 types (e.g. `intensity` uint8) when every value fits; otherwise they keep their 0.x type, with a warning and a migration note;
   - a ring (`channel`) of `-1` on every point (not recorded) is dropped, with a note;
   - `.info` files become the `source_index` / `source_timestamp` columns;
