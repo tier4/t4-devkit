@@ -16,6 +16,8 @@ import pypcd4
 from PIL import Image
 from typing_extensions import TYPE_CHECKING
 
+from .t4pack import PackReader, find_pack
+
 if TYPE_CHECKING:
     from t4_devkit.typing import PathLike
 
@@ -88,6 +90,9 @@ def load_pointcloud(
     The layout is read from the file itself (`.parquet`, `.pcd`), or from `fields` for `.bin`,
     which has no header. Compression and encodings are read from the file.
 
+    A 0.x `.pcd.bin` frame that is not a file is read from the t4pack of its channel when there
+    is one (`data/<CHANNEL>.pack`), with the same values.
+
     Args:
         filepath (PathLike): `.parquet` file of a channel, or `.pcd` / `.bin` file of one frame.
         frame_index (int | None, optional): Frame to read from a `.parquet` file (one row group per frame).
@@ -119,7 +124,11 @@ def load_pointcloud(
     elif filepath.endswith(".bin"):
         if fields is None:
             raise ValueError("fields is required for a .bin file")
-        data = np.fromfile(filepath, dtype=np.dtype(list(fields)))
+        dtype = np.dtype(list(fields))
+        if not os.path.exists(filepath) and (pack := find_pack(filepath)) is not None:
+            data = _load_packed_frame(pack, os.path.basename(filepath), dtype)
+        else:
+            data = np.fromfile(filepath, dtype=dtype)
     else:
         raise ValueError(f"Unexpected filetype: {filepath}")
 
@@ -187,6 +196,34 @@ def save_pointcloud(
             writer.write_table(pa.table(columns, schema=schema), row_group_size=max(num_points, 1))
             num_frames += 1
     return num_frames
+
+
+def _load_packed_frame(pack: str, name: str, dtype: np.dtype) -> np.ndarray:
+    """Return a frame of a t4pack file as records of `dtype`.
+
+    A pack stores float32 columns, the 0.x `.bin` layout, so `dtype` must be that many float32
+    fields.
+    """
+    mtime = os.stat(pack).st_mtime_ns
+    reader = _open_pack(pack, mtime, os.getpid(), threading.get_ident())
+    if name not in reader:
+        raise FileNotFoundError(f"{name} is neither a file nor a frame of {pack}")
+    points = reader.read_frame_by_name(name)
+    if any(dtype[i] != np.float32 for i in range(len(dtype))) or points.shape[1] != len(dtype):
+        raise ValueError(
+            f"{pack}: {name} has {points.shape[1]} float32 columns, the fields given are {dtype}"
+        )
+    return np.ascontiguousarray(points, dtype=np.float32).view(dtype).reshape(-1)
+
+
+@lru_cache(maxsize=32)
+def _open_pack(filepath: str, mtime: int, pid: int, thread: int) -> PackReader:
+    """Open a t4pack file once per process, thread and file version.
+
+    Opening reads the frame index, and a reader is not shared between threads. `mtime`, `pid`
+    and `thread` are only part of the cache key.
+    """
+    return PackReader(filepath)
 
 
 @lru_cache(maxsize=32)

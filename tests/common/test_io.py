@@ -60,6 +60,32 @@ def test_load_pointcloud_bin(tmp_path: Path) -> None:
         load_pointcloud(tmp_path / "frame.bin")
 
 
+def test_load_pointcloud_packed_bin(tmp_path: Path) -> None:
+    """A `.pcd.bin` frame that is only in its channel's t4pack reads like the file."""
+    from t4_devkit.common.t4pack import delete_loose_frames, pack_directory
+
+    fields = [(name, "float32") for name in ("x", "y", "z", "intensity", "channel")]
+    channel = tmp_path / "data" / "LIDAR_CONCAT"
+    channel.mkdir(parents=True)
+    expected = np.arange(20, dtype=np.float32).reshape(-1, 5)
+    expected.tofile(channel / "00000.pcd.bin")
+    pack_directory(channel)
+    delete_loose_frames(channel)
+
+    frame = load_pointcloud(channel / "00000.pcd.bin", fields=fields)
+    assert list(frame) == [name for name, _ in fields]
+    assert np.array_equal(np.stack(list(frame.values()), axis=1), expected)
+    assert np.array_equal(
+        load_pointcloud(channel / "00000.pcd.bin", fields=fields, columns=["z"])["z"],
+        expected[:, 2],
+    )
+
+    with pytest.raises(FileNotFoundError):
+        load_pointcloud(channel / "00001.pcd.bin", fields=fields)
+    with pytest.raises(ValueError, match="float32 columns"):
+        load_pointcloud(channel / "00000.pcd.bin", fields=fields[:4])
+
+
 def test_load_pointcloud_pcd(tmp_path: Path) -> None:
     """A .pcd file is read with the layout in its header."""
     points = np.arange(10, dtype=np.float32).reshape(2, 5)
