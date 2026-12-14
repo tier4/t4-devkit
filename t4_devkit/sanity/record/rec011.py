@@ -23,35 +23,28 @@ class REC011(RecordsChecker):
     name = RuleName("point-label-indices-presence")
     severity = Severity.ERROR
     description = (
-        "When a LiDAR file has 'label' / 'instance' columns, every 'Category' has an 'index', "
-        "and every 'Instance' of an 'is_thing' category an 'index'."
+        "When the dataset has point labels ('LidarSeg' records), every 'Category' has an "
+        "'index', and every 'Instance' of an 'is_thing' category an 'index'."
     )
     tables = (
-        SchemaName.SENSOR,
+        SchemaName.LIDARSEG,
         SchemaName.CATEGORY,
         SchemaName.INSTANCE,
     )
 
     def check(self, context: SanityContext) -> list[Reason] | None:
-        columns = {
-            field.name
-            for sensor in context.load_records(SchemaName.SENSOR).unwrap()
-            if sensor.lidar is not None
-            for field in sensor.lidar.fields
-        }
+        if not context.load_records(SchemaName.LIDARSEG).unwrap():
+            return None
         categories = context.load_records(SchemaName.CATEGORY).unwrap()
-        failures = []
-        if "label" in columns:
-            failures += [
-                Reason(f"Category without 'index': {category.name}")
-                for category in categories
-                if category.index is None
-            ]
-        if "instance" in columns:
-            things = {category.token for category in categories if category.is_thing}
-            failures += [
-                Reason(f"Instance without 'index': {instance.token}")
-                for instance in context.load_records(SchemaName.INSTANCE).unwrap()
-                if instance.category_token in things and instance.index is None
-            ]
+        things = {category.token for category in categories if category.is_thing}
+        failures = [
+            Reason(f"Category without 'index': {category.name}")
+            for category in categories
+            if category.index is None
+        ]
+        failures += [
+            Reason(f"Instance without 'index': {instance.token}")
+            for instance in context.load_records(SchemaName.INSTANCE).unwrap()
+            if instance.category_token in things and instance.index is None
+        ]
         return failures or None

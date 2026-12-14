@@ -43,21 +43,38 @@ data/
 
 ### Point-wise Labels
 
-When `manifest.json` lists `segmentation3d` in `capabilities.tasks`, the LiDAR file has two extra columns for panoptic labels, listed in `sensor.lidar.fields` like any other field:
+Point-wise (panoptic) labels of a LiDAR channel are stored in their own file, not in the point file. The [`lidarseg`](./table.md#lidarseg) table has one record per labeled frame, which points to the frame (`sample_data_token`) and names the file (`filename`); `manifest.json` lists `segmentation3d` in `capabilities.tasks`:
+
+```shell
+annotation/
+├── lidarseg.json
+└── lidarseg/
+    └── LIDAR_CONCAT.parquet
+```
+
+A channel has one point label file, `annotation/lidarseg/<CHANNEL>.parquet`, named by every `lidarseg` record of the channel. It has two columns:
 
 | Column     | Type    | Value                                                                                         |
 | ---------- | ------- | --------------------------------------------------------------------------------------------- |
 | `label`    | `uint8` | [`category.index`](./table.md#category) of the point's category; `0` for unpainted points     |
 | `instance` | `int16` | [`instance.index`](./table.md#instance) of the point's object; `-1` for points with no object |
 
+It is laid out like the point file, and matched with it by position:
+
+- One row group per frame of the channel: row group `sample_data.frame_index` holds the labels of the frame's points.
+- One row per point, in the row order of the point file. There is no point index column.
+- A frame with a `lidarseg` record has a value for every point. A frame without one (for example, a non-key frame) has `null` in both columns for every point, so every row group has the point count of its frame.
+
 Each column reserves one value:
 
 - `label` `0` is the `unpainted` category: points the annotator did not label. When point-wise labels are present, `category.json` has a category named `unpainted` with `index` `0`.
 - `instance` `-1` means no object: points of categories without `is_thing` (road, vegetation) and unpainted points. `instance.index` runs from `0` to `32767`.
 
-Labeled frames have a value for every point. Frames without labels (for example, non-key frames) have `null` in both columns for every point, because a Parquet file has the same columns in every frame. Readers leave out a column that is `null` for the whole frame.
+`load_point_labels(<root>/<lidarseg.filename>, frame_index=<sample_data.frame_index>)` reads the labels of a frame.
 
-This replaces the `lidarseg` table and the `lidarseg/` folder of 0.x.
+The labels are a separate file so that changing them changes no sensor file: a new dataset version with new labels has a new point label file, and the same point file (see [New Versions](./index.md#new-versions)). The point label file is listed in `manifest.json` `assets` like a sensor file.
+
+The 0.x `lidarseg` table is kept, with one file per channel in place of one file per frame, and with `instance`.
 
 ### Merged Sources
 
@@ -72,7 +89,9 @@ Each source LiDAR has its own `sensor` row (with its calibration) and no `sample
 
 This replaces the per-frame `.info` metainfo files of 0.x.
 
-Datasets can instead store one `.bin`, `.pcd.bin` or `.pcd` file per frame: 0.x datasets loaded without migration or migrated with `--keep-pointclouds` (see [Sensor Data](../data.md)), or datasets written with per-frame storage. In that case `lidar.container.format` is `bin` or `pcd`, `lidar.container.path` is `null` and `sample_data.frame_index` is `null`. A `.bin` file has no header: its layout is `sensor.lidar.fields`. Point-wise labels and merged sources need Parquet.
+Datasets can instead store one `.bin`, `.pcd.bin` or `.pcd` file per frame: 0.x datasets loaded without migration or migrated with `--keep-pointclouds` (see [Sensor Data](../data.md)), or datasets written with per-frame storage. In that case `lidar.container.format` is `bin` or `pcd`, `lidar.container.path` is `null` and `sample_data.frame_index` is `null`. A `.bin` file has no header: its layout is `sensor.lidar.fields`. Merged sources need Parquet.
+
+Point-wise labels of such a channel are one file per labeled frame, as in 0.x: the `filename` of the frame's `lidarseg` record is `annotation/lidarseg/<CHANNEL>/<name>.bin`, `<name>` being the name of the frame's point file up to its first dot (`data/LIDAR_CONCAT/00012.pcd.bin` has `annotation/lidarseg/LIDAR_CONCAT/00012.bin`). The file is one `uint8` `label` per point, in point order; there is no `instance` (every point is `-1`). A 0.x dataset loaded without migration keeps its 0.x label files, at the paths its `lidarseg` table gives.
 
 ## Radar
 

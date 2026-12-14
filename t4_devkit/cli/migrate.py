@@ -44,8 +44,7 @@ def main(
     keep_pointclouds: bool = typer.Option(
         False,
         "--keep-pointclouds",
-        help="Copy LiDAR point files as they are instead of writing one Parquet file per channel "
-        "(not possible with point labels).",
+        help="Copy LiDAR point files as they are instead of writing one Parquet file per channel.",
     ),
     keep_images: bool = typer.Option(
         False,

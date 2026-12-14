@@ -146,7 +146,7 @@ class TestT4Devkit:
         "t4dataset_v1": {
             "samples": 3,
             "sample_data": 5,
-            "categories": 2,
+            "categories": 3,
             "cameras": 1,
             "scene_name": "sample_scene",
             "dataset_id": "sample",

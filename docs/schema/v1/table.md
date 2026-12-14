@@ -35,7 +35,7 @@ Every label table (`sample_annotation`, `object_ann`, `keypoint`, `traffic_light
 
 They replace `automatic_annotation` and `autolabel_metadata` from 0.x. For 0.x readers, `automatic_annotation = (annotation_type != "manual")`.
 
-Labels sit on annotated frames (key frames): a `sample_annotation` on a `Sample` with `has_key_frame`, and an `object_ann` or `keypoint` on a `SampleData` with `is_key_frame`. Labeling a frame makes it a key frame, whatever the `annotation_type` (e.g. an interpolated box). An annotated frame may have no labels, e.g. when nothing was found or the labels are point-wise.
+Labels sit on annotated frames (key frames): a `sample_annotation` on a `Sample` with `has_key_frame`, and an `object_ann`, `keypoint` or `lidarseg` on a `SampleData` with `is_key_frame`. Labeling a frame makes it a key frame, whatever the `annotation_type` (e.g. an interpolated box). An annotated frame may have no labels, e.g. when nothing was found.
 
 ## Required Tables
 
@@ -293,7 +293,7 @@ vehicle_state {
 category {
   "token":            <str> -- Unique record identifier.
   "name":             <str> -- Category name.
-  "index":            <option[int]> -- Value of the LiDAR `label` field for this category. Required when point-wise labels are present. `0` is reserved for the `unpainted` category.
+  "index":            <option[int]> -- Value of the `label` column of the [point-wise labels](./data.md#point-wise-labels) for this category. Required when point-wise labels are present. `0` is reserved for the `unpainted` category.
   "description":      <option[str]> -- Description.
   "is_thing":         <bool> -- Whether annotations of this category are individual objects with an instance (car, pedestrian) rather than regions without one (road, sky).
   "has_orientation":  <bool> -- Whether annotations of this category may have `orientation`.
@@ -339,7 +339,7 @@ An object identity. How each label was made is recorded on the label rows, not h
 instance {
   "token":                  <str> -- Unique record identifier.
   "name":                   <str> -- `<DATASET_ID>::<INSTANCE_ID>`.
-  "index":                  <option[int]> -- Value of the LiDAR `instance` field for this object, `0` to `32767` (`-1` in the field means no object). Unique within the dataset. Required when point-wise labels are present.
+  "index":                  <option[int]> -- Value of the `instance` column of the [point-wise labels](./data.md#point-wise-labels) for this object, `0` to `32767` (`-1` in the column means no object). Unique within the dataset. Required when point-wise labels are present.
   "category_token":         <str> -- Foreign key to the `Category` table.
   "nbr_annotations":        <int> -- Number of annotations of this instance.
   "first_annotation_token": <option[str]> -- Foreign key to the first `SampleAnnotation` or `ObjectAnn`.
@@ -408,6 +408,24 @@ object_ann {
 ```
 
 `RLE` is defined in [Schema Tables](../table.md#rle).
+
+### LidarSeg
+
+- Filename: `lidarseg.json`
+
+The point-wise (panoptic) labels of a LiDAR frame: one record per labeled frame. A frame without a record has no point-wise labels. The labels themselves are in the file the record names, one value per point (see [Point-wise Labels](./data.md#point-wise-labels)).
+
+```json
+lidarseg {
+  "token":              <str> -- Unique record identifier.
+  "sample_data_token":  <str> -- Foreign key to the `SampleData` table: the labeled LiDAR frame.
+  "filename":           <str> -- Path to the point label file: "annotation/lidarseg/<CHANNEL>.parquet", the same for every frame of the channel (the frame's row group is `sample_data.frame_index`), or the frame's own file "annotation/lidarseg/<CHANNEL>/<NAME>.bin" for a channel stored per frame.
+  "annotation_type":    <AnnotationType>
+  "provenance":         <option[str]>
+}
+```
+
+It has no `confidence`: a score per frame says nothing about its points.
 
 ### Keypoint
 

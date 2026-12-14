@@ -48,32 +48,23 @@ class SampleCopy:
         result = sanity_check(self.root.as_posix(), **kwargs)
         return {report.id: report for report in result.reports}
 
-    def write_labels(self, frames: list[list[int | None] | None]) -> None:
-        """Add a `label` column to the 1.0 sample's LiDAR file and to its `sensor.json` fields.
+    def write_labels(
+        self, frames: list[list[int | None] | None], instance: int | None = -1
+    ) -> None:
+        """Write the point label file of the 1.0 sample's LiDAR channel again.
 
         Args:
             frames (list[list[int | None] | None]): Labels per frame; None for a frame without
-                labels.
+                labels (8 points, all null).
+            instance (int | None, optional): `instance` value where a point has a label.
         """
-        path = self.root / "data/LIDAR_TOP/LIDAR_TOP.parquet"
-        parquet = pq.ParquetFile(path)
-        schema = parquet.schema_arrow.append(pa.field("label", pa.uint8()))
-        with pq.ParquetWriter(path.with_suffix(".tmp"), schema) as writer:
-            for i, labels in enumerate(frames):
-                table = parquet.read_row_group(i)
-                column = (
-                    pa.nulls(table.num_rows, pa.uint8())
-                    if labels is None
-                    else pa.array(labels, pa.uint8())
-                )
-                writer.write_table(table.append_column("label", column))
-        path.with_suffix(".tmp").replace(path)
-
-        def declare(records: list[dict]) -> list[dict]:
-            records[1]["lidar"]["fields"].append({"name": "label", "dtype": "uint8"})
-            return records
-
-        self.edit("sensor", declare)
+        path = self.root / "annotation/lidarseg/LIDAR_TOP.parquet"
+        schema = pa.schema([("label", pa.uint8()), ("instance", pa.int16())])
+        with pq.ParquetWriter(path, schema) as writer:
+            for labels in frames:
+                labels = [None] * 8 if labels is None else labels
+                instances = [None if label is None else instance for label in labels]
+                writer.write_table(pa.table([labels, instances], schema=schema))
 
     @staticmethod
     def set_field(records: list[dict], position: int, **fields: Any) -> list[dict]:
