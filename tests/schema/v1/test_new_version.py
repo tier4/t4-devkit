@@ -3,8 +3,10 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from t4_devkit.common.io import load_point_labels
 from t4_devkit.sanity import sanity_check
 from t4_devkit.schema.v1 import NewVersion, SchemaName, load_dataset
 from tests.helpers import SAMPLE_V0, SAMPLE_V1
@@ -36,6 +38,49 @@ def test_new_version(tmp_path: Path) -> None:
 
     dataset = load_dataset(tmp_path / "sample" / "1")
     assert all(c.description == "edited" for c in dataset.tables[SchemaName.CATEGORY])
+    reports = sanity_check((tmp_path / "sample").as_posix(), revision="1").reports
+    assert not [report.id for report in reports if report.is_failed()]
+
+
+def test_new_version_replaces_point_labels(tmp_path: Path) -> None:
+    """New point labels are a new file in the new version: the previous version's label file
+    stays as it was, and the point file stays the linked one."""
+    source_root = _source(tmp_path)
+    labels_path = "annotation/lidarseg/LIDAR_TOP.parquet"
+    before = (source_root / labels_path).read_bytes()
+    new = NewVersion(source_root, tmp_path / "sample" / "1", changes="test: point labels")
+    path, _ = new.writer.write_lidar_labels(
+        "LIDAR_TOP", [8, {"label": np.full(8, 2, dtype=np.uint8)}, 8]
+    )
+    manifest = new.save()
+
+    assert path == labels_path
+    assert (source_root / labels_path).read_bytes() == before
+    new_root = tmp_path / "sample" / "1"
+    assert load_point_labels(new_root / path, frame_index=0) is None
+    labels = load_point_labels(new_root / path, frame_index=1)
+    assert labels["label"].tolist() == [2] * 8 and labels["instance"].tolist() == [-1] * 8
+    for asset in manifest.assets:
+        same = (new_root / asset.path).stat().st_ino == (source_root / asset.path).stat().st_ino
+        assert same == (asset.path != labels_path), asset.path
+    reports = sanity_check((tmp_path / "sample").as_posix(), revision="1").reports
+    assert not [report.id for report in reports if report.is_failed()]
+
+
+def test_new_version_removes_point_labels(tmp_path: Path) -> None:
+    """Removing the labels of a channel in a new version leaves the previous version's file."""
+    source_root = _source(tmp_path)
+    labels_path = "annotation/lidarseg/LIDAR_TOP.parquet"
+    new = NewVersion(source_root, tmp_path / "sample" / "1", changes="test: no point labels")
+    new.writer.remove_lidar_labels("LIDAR_TOP")
+    for sensor in new.tables[SchemaName.SENSOR]:
+        if sensor.lidar is not None:
+            sensor.lidar.labels = None
+    manifest = new.save()
+
+    assert (source_root / labels_path).exists()
+    assert labels_path not in [asset.path for asset in manifest.assets]
+    assert "segmentation3d" not in [task.value for task in manifest.capabilities.tasks]
     reports = sanity_check((tmp_path / "sample").as_posix(), revision="1").reports
     assert not [report.id for report in reports if report.is_failed()]
 

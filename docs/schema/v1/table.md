@@ -161,6 +161,7 @@ Lidar {
   "source_channels":  <[str;N]> -- LiDAR channels merged into this one. Empty if not a concatenation.
   "frame_id":         <str> -- Coordinate frame of the stored points, "base_link" by default.
   "is_undistorted":   <bool> -- Whether points are motion and scan compensated.
+  "labels":           <option[str]> -- Path to the point-wise labels: the file "annotation/lidarseg/<CHANNEL>.parquet", or the folder "annotation/lidarseg/<CHANNEL>" for per-frame files. `null` without point-wise labels.
 }
 ```
 
@@ -293,7 +294,7 @@ vehicle_state {
 category {
   "token":            <str> -- Unique record identifier.
   "name":             <str> -- Category name.
-  "index":            <option[int]> -- Value of the LiDAR `label` field for this category. Required when point-wise labels are present. `0` is reserved for the `unpainted` category.
+  "index":            <option[int]> -- Value of the `label` column of the [point-wise labels](./data.md#point-wise-labels) for this category. Required when point-wise labels are present. `0` is reserved for the `unpainted` category.
   "description":      <option[str]> -- Description.
   "is_thing":         <bool> -- Whether annotations of this category are individual objects with an instance (car, pedestrian) rather than regions without one (road, sky).
   "has_orientation":  <bool> -- Whether annotations of this category may have `orientation`.
@@ -339,7 +340,7 @@ An object identity. How each label was made is recorded on the label rows, not h
 instance {
   "token":                  <str> -- Unique record identifier.
   "name":                   <str> -- `<DATASET_ID>::<INSTANCE_ID>`.
-  "index":                  <option[int]> -- Value of the LiDAR `instance` field for this object, `0` to `32767` (`-1` in the field means no object). Unique within the dataset. Required when point-wise labels are present.
+  "index":                  <option[int]> -- Value of the `instance` column of the [point-wise labels](./data.md#point-wise-labels) for this object, `0` to `32767` (`-1` in the column means no object). Unique within the dataset. Required when point-wise labels are present.
   "category_token":         <str> -- Foreign key to the `Category` table.
   "nbr_annotations":        <int> -- Number of annotations of this instance.
   "first_annotation_token": <option[str]> -- Foreign key to the first `SampleAnnotation` or `ObjectAnn`.

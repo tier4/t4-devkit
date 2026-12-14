@@ -65,6 +65,17 @@ def test_str013_unlisted_file(tmp_path: Path) -> None:
     assert not report.is_passed(strict=True) and "data/extra.txt" in report.reasons[0]
 
 
+def test_str013_unlisted_label_file(tmp_path: Path) -> None:
+    """A label file is under two listed folders (`annotation/lidarseg` in `annotation`), and
+    is reported once."""
+    sample = SampleCopy(tmp_path)
+    path = "annotation/lidarseg/LIDAR_TOP.parquet"
+    sample.edit("manifest", lambda m: dict(m, assets=[a for a in m["assets"] if a["path"] != path]))
+    report = sample.reports()["STR013"]
+    assert [reason for reason in report.reasons if path in reason] == report.reasons
+    assert len(report.reasons) == 1
+
+
 def test_str014_required_table(tmp_path: Path) -> None:
     """An unlisted required table fails STR014, and its format rule is skipped."""
     sample = SampleCopy(tmp_path)

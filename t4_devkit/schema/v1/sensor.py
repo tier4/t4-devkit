@@ -171,6 +171,9 @@ class Lidar:
         source_channels (list[str]): LiDAR channels merged into this one; empty if none.
         frame_id (str): Coordinate frame of the stored points.
         is_undistorted (bool): Whether points are motion and scan compensated.
+        labels (str | None): Path to the point-wise labels, apart from the points: the label
+            file of the channel (`annotation/lidarseg/<CHANNEL>.parquet`), or the folder of
+            per-frame label files of a channel stored per frame. None without point labels.
     """
 
     container: LidarContainer = field(
@@ -190,6 +193,7 @@ class Lidar:
     )
     frame_id: str = field(validator=validators.instance_of(str))
     is_undistorted: bool = field(validator=validators.instance_of(bool))
+    labels: str | None = field(validator=validators.optional(validators.instance_of(str)))
 
 
 @define

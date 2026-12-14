@@ -24,6 +24,9 @@ __all__ = (
     "save_json",
     "load_pointcloud",
     "save_pointcloud",
+    "load_point_labels",
+    "save_point_labels",
+    "frame_label_name",
     "load_image",
     "save_video",
     "file_sha256",
@@ -107,7 +110,7 @@ def load_pointcloud(
         frame = _open_parquet(filepath, mtime, os.getpid()).read_row_group(
             frame_index, columns=columns
         )
-        # a column null on every point (e.g. point labels of a frame without labels) is left out
+        # a column null on every point (e.g. the labels of a frame without labels) is left out
         return {
             name: frame[name].to_numpy()
             for name in frame.column_names
@@ -146,7 +149,7 @@ def save_pointcloud(
         filepath (PathLike): `.parquet` file to write.
         frames (Iterable[Mapping[str, np.ndarray]]): Arrays of shape (N,) keyed by field name,
             one mapping per frame. A frame may have no points. A field that is missing or None
-            is null on every point of the frame, e.g. point labels of a frame without labels.
+            is null on every point of the frame.
         fields (Sequence[tuple[str, str]]): (name, dtype) of each column, e.g. from
             `sensor.lidar.fields`.
         compression (str, optional): Parquet compression codec.
@@ -156,6 +159,115 @@ def save_pointcloud(
     Returns:
         The number of frames written.
     """
+    return _save_row_groups(filepath, frames, fields, compression, compression_level)
+
+
+def save_point_labels(
+    filepath: PathLike,
+    frames: Iterable[Mapping[str, np.ndarray] | int],
+    *,
+    compression: str = "zstd",
+    compression_level: int | None = 1,
+) -> int:
+    """Save the point-wise labels of a LiDAR channel as one Parquet file, one row group per
+    frame, matched by position with the channel's point file: the same frames in the same
+    order, each with one row per point in point order.
+
+    Args:
+        filepath (PathLike): `.parquet` file to write.
+        frames (Iterable[Mapping[str, np.ndarray] | int]): Per frame, the arrays `label`
+            (`category.index` of each point) and `instance` (`instance.index`, or -1 without
+            object; all -1 if left out), or the number of points of a frame without labels,
+            which is written null on every point.
+        compression (str, optional): Parquet compression codec.
+        compression_level (int | None, optional): Codec level; None for codecs without levels.
+
+    Returns:
+        The number of frames written.
+
+    Raises:
+        ValueError: If a frame given as arrays has no `label`.
+    """
+    fields = (("label", "uint8"), ("instance", "int16"))
+    return _save_row_groups(
+        filepath,
+        (_with_instance(frame) for frame in frames),
+        fields,
+        compression,
+        compression_level,
+    )
+
+
+def _with_instance(frame: Mapping[str, np.ndarray] | int) -> Mapping[str, np.ndarray] | int:
+    """Return a frame of labels with `instance` -1 on every point when it has none.
+
+    Raises:
+        ValueError: If a frame given as arrays has no `label`.
+    """
+    if isinstance(frame, (int, np.integer)):
+        return int(frame)
+    if frame.get("label") is None:
+        raise ValueError("A labeled frame needs 'label'; give the number of points otherwise")
+    if frame.get("instance") is not None:
+        return frame
+    return {"label": frame["label"], "instance": np.full(len(frame["label"]), -1, np.int16)}
+
+
+def frame_label_name(filename: str) -> str:
+    """Return the name of the label file of a frame stored as its own point file: the point
+    file's name up to its first dot, with `.bin` (`data/LIDAR_TOP/00012.pcd.bin` has
+    `00012.bin`).
+
+    Args:
+        filename (str): `sample_data.filename` of the frame.
+
+    Returns:
+        The file name, inside the folder `sensor.lidar.labels`.
+    """
+    return os.path.basename(filename).split(".")[0] + ".bin"
+
+
+def load_point_labels(
+    labels: PathLike,
+    *,
+    frame_index: int | None = None,
+    filename: str | None = None,
+) -> dict[str, np.ndarray] | None:
+    """Load the point-wise labels of one LiDAR frame, one value per point in point order.
+
+    Args:
+        labels (PathLike): `sensor.lidar.labels` under the dataset root: the label file of a
+            channel, or the folder of per-frame label files.
+        frame_index (int | None, optional): Frame to read from a label file.
+        filename (str | None, optional): `sample_data.filename` of the frame, to read from a
+            folder of per-frame label files.
+
+    Returns:
+        The arrays `label` (uint8) and `instance` (int16; all -1 for per-frame files, which
+        have none), or None if the frame has no labels. A frame without points gives empty
+        arrays in a label file, labeled or not.
+    """
+    labels = os.fspath(labels)
+    if labels.endswith(".parquet"):
+        return load_pointcloud(labels, frame_index=frame_index) or None
+    if filename is None:
+        raise ValueError("filename is required for per-frame label files")
+    filepath = os.path.join(labels, frame_label_name(filename))
+    if not os.path.exists(filepath):
+        return None
+    label = np.fromfile(filepath, dtype=np.uint8)
+    return {"label": label, "instance": np.full(len(label), -1, dtype=np.int16)}
+
+
+def _save_row_groups(
+    filepath: PathLike,
+    frames: Iterable[Mapping[str, np.ndarray] | int],
+    fields: Sequence[tuple[str, str]],
+    compression: str,
+    compression_level: int | None,
+) -> int:
+    """Write one row group per frame and return their number. A frame given as a number is
+    that many rows, null in every column."""
     schema = pa.schema([(name, pa.from_numpy_dtype(np.dtype(dtype))) for name, dtype in fields])
     encodings = {}
     for field in schema:
@@ -173,8 +285,11 @@ def save_pointcloud(
         column_encoding=encodings,
     ) as writer:
         for frame in frames:
-            values = [frame.get(name) for name, _ in fields]
-            num_points = next((len(v) for v in values if v is not None), None)
+            if isinstance(frame, int):
+                values, num_points = [None] * len(fields), frame
+            else:
+                values = [frame.get(name) for name, _ in fields]
+                num_points = next((len(v) for v in values if v is not None), None)
             if num_points is None:
                 raise ValueError(f"Frame {num_frames} has no field with values")
             columns = [

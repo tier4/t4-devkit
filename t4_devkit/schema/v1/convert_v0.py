@@ -359,6 +359,7 @@ class V0Converter:
             ],
             "frame_id": fallbacks["frame_id"],
             "is_undistorted": fallbacks["is_undistorted"],
+            "labels": None,
         }
 
     def convert_sample_data(self, record: Record) -> Record:
@@ -808,6 +809,7 @@ class V0Converter:
             "source_channels": [],
             "frame_id": fallbacks["frame_id"],
             "is_undistorted": fallbacks["is_undistorted"],
+            "labels": None,
         }
 
     def _capture_time(self, log_token: str) -> str:

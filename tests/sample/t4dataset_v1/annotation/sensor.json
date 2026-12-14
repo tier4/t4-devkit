@@ -111,7 +111,8 @@
       ],
       "source_channels": [],
       "frame_id": "base_link",
-      "is_undistorted": true
+      "is_undistorted": true,
+      "labels": "annotation/lidarseg/LIDAR_TOP.parquet"
     },
     "radar": null,
     "hardware": {
