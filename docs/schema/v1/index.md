@@ -25,7 +25,7 @@ Readers must read `manifest.json` first and check `schema_version` before readin
 └── <DATASET_VERSION>/
     ├── manifest.json        ...dataset identity, versions, contents and checksums
     ├── annotation/          ...schema tables in JSON format
-    │   └── lidarseg/        ...point-wise labels, one file per LiDAR channel
+    │   └── lidarseg/        ...point-wise labels, one file per LiDAR channel, named by the `lidarseg` table
     │       └── <LIDAR_CHANNEL>.parquet
     ├── data/                ...sensor data, one file per channel
     │   ├── <CAMERA_CHANNEL>/
@@ -165,7 +165,7 @@ A new version keeps `created_at` (the dataset's creation time from the rosbag) a
 
 One file per channel is the default storage. The per-frame methods are the opt-in alternative for workflows that read files directly.
 
-Point-wise labels are written apart from the points, to `annotation/lidarseg/`: `write_lidar_labels(channel, frames)` for a Parquet channel (one frame of labels per frame of points, in the same order), `write_lidar_frame_labels(channel, filename, label)` for a frame of a per-frame channel (`filename` is the frame's `sample_data.filename`). Their path goes to `sensor.lidar.labels`.
+Point-wise labels are written apart from the points, to `annotation/lidarseg/`: `write_point_labels(channel, frames)` for a Parquet channel (one frame of labels per frame of points, in the same order), `write_frame_point_labels(channel, filename, label)` for a frame of a per-frame channel (`filename` is the frame's `sample_data.filename`). Both return the path, which is the `filename` of the `lidarseg` record of each labeled frame; the caller writes these records.
 
 `save` lists every table and every file under `data/`, `map/`, `input_bag/` and `annotation/lidarseg/` in `manifest.json`, with its hash. It computes `capabilities` from the tables, and adds t4-devkit to `generators`. `manifest_info` gives the other manifest fields (identity, provenance, migration notes).
 
@@ -180,7 +180,7 @@ A dataset is never changed in place: a change (labels imported, metadata fixed) 
 >>> manifest = new.save()
 ```
 
-New point-wise labels are a new file: `new.writer.write_lidar_labels(channel, frames)` replaces the linked label file of the channel in the new version only, and the point file stays the linked one. To drop the labels of a channel, call `new.writer.remove_lidar_labels(channel)` and set `sensor.lidar.labels` to `null`.
+New point-wise labels are a new file: `new.writer.write_point_labels(channel, frames)` replaces the linked point label file of the channel in the new version only, and the point file stays the linked one. The `lidarseg` table then lists the frames the new file labels. To drop the labels of a channel, call `new.writer.remove_point_labels(channel)` and remove its `lidarseg` records.
 
 ## Migrating 0.x Datasets
 
@@ -199,7 +199,7 @@ A channel's frames can come from elsewhere than the 0.x files, e.g. read from th
 
 `load_dataset()` reads a 0.x dataset (no `manifest.json`) by converting its tables to 1.0 records when loading, on a best-effort basis. Sensor data files stay as they are: one file per frame, and `sample_data.frame_index` is `null`.
 
-Every 0.x frame becomes a `sample`: the files of all channels with the same frame number (e.g. `00042.jpg` and `00042.pcd.bin`, as the 0.x converter names them) form one frame. 0.x samples, which are annotated frames only, keep their tokens; 0.x samples of the same frame (one per camera image in camera-only datasets) are merged into the earliest one. A frame with a 2D label is a key frame.
+Every 0.x frame becomes a `sample`: the files of all channels with the same frame number (e.g. `00042.jpg` and `00042.pcd.bin`, as the 0.x converter names them) form one frame. 0.x samples, which are annotated frames only, keep their tokens; 0.x samples of the same frame (one per camera image in camera-only datasets) are merged into the earliest one. A frame with a 2D label or point-wise labels is a key frame.
 
 Each 0.x `calibrated_sensor` row becomes a `sensor` row, keeping its token. The camera block takes its intrinsics and distortion from it, its size from `sample_data`, and the distortion model from the number of coefficients (0: `none`, 4: `equidistant`, 5: `plumb_bob`, 8: `rational_polynomial`). The LiDAR block is described from the first frame. The map is the dataset's own `map/` folder: `sha256` and `projector` are read from `map/lanelet2_map.osm` and `map/map_projector_info.yaml`, and map element ids (e.g. lamp ways) refer to it. An empty `log.data_captured` becomes the log's first sample time (ISO 8601, UTC).
 

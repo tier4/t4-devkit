@@ -50,7 +50,7 @@
     },
     "sensor": {
       "path": "annotation/sensor.json",
-      "sha256": "4bc0733cd0b272649646d90abed6d788f199cd3f0b28b283e03586eed1839fe0"
+      "sha256": "dd66fc0cadb8cb1e54831067a7f13c9f159de8d686f5f9ba85976706e3ecc80e"
     },
     "scene": {
       "path": "annotation/scene.json",
@@ -95,6 +95,10 @@
     "object_ann": {
       "path": "annotation/object_ann.json",
       "sha256": "5434655b3ce0246de3418e79760c97b428ed5ad2c89964abcc67e9a52ec2873b"
+    },
+    "lidarseg": {
+      "path": "annotation/lidarseg.json",
+      "sha256": "c2fa1922edb0a7bce8f8e1dae80caffeb29c22ca9c2c61288416590a4ebf8cce"
     },
     "keypoint": {
       "path": "annotation/keypoint.json",

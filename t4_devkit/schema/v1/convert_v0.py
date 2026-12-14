@@ -83,7 +83,7 @@ class V0Converter:
         # A labeled frame is a key frame (0.x has a few labels on non-key frames).
         self.labeled_frames = {
             record["sample_data_token"]
-            for table in ("object_ann", "surface_ann", "keypoint")
+            for table in ("object_ann", "surface_ann", "keypoint", "lidarseg")
             for record in self.v0[table]
         }
         # 0.x samples are annotated frames only; 1.0 has one sample per frame.
@@ -131,6 +131,7 @@ class V0Converter:
         tables[SchemaName.OBJECT_ANN] = [
             self.convert_object_ann(record) for record in v0["object_ann"]
         ] + [self.convert_surface_ann(record) for record in v0["surface_ann"]]
+        tables[SchemaName.LIDARSEG] = [self.convert_lidarseg(record) for record in v0["lidarseg"]]
         tables[SchemaName.KEYPOINT] = [self.convert_keypoint(record) for record in v0["keypoint"]]
         tables[SchemaName.VEHICLE_STATE] = [
             self.convert_vehicle_state(record) for record in v0["vehicle_state"]
@@ -359,7 +360,6 @@ class V0Converter:
             ],
             "frame_id": fallbacks["frame_id"],
             "is_undistorted": fallbacks["is_undistorted"],
-            "labels": None,
         }
 
     def convert_sample_data(self, record: Record) -> Record:
@@ -581,6 +581,17 @@ class V0Converter:
             "confidence": confidence,
         }
 
+    def convert_lidarseg(self, record: Record) -> Record:
+        """Return the 1.0 `lidarseg` record of a 0.x one: the same frame and label file."""
+        annotation_type, provenance, _ = self._label_origin(record)
+        return {
+            "token": record["token"],
+            "sample_data_token": record["sample_data_token"],
+            "filename": record["filename"],
+            "annotation_type": annotation_type,
+            "provenance": provenance,
+        }
+
     def convert_keypoint(self, record: Record) -> Record:
         """Return the 1.0 `keypoint` row of a 0.x keypoint label.
 
@@ -725,8 +736,8 @@ class V0Converter:
         return groups
 
     def _is_key_frame(self, record: Record) -> bool:
-        """Return whether a 0.x frame is a key frame: marked as one, or carrying a 2D label or
-        keypoint.
+        """Return whether a 0.x frame is a key frame: marked as one, or carrying a 2D label, a
+        keypoint or point labels.
         """
         return record["is_key_frame"] or record["token"] in self.labeled_frames
 
@@ -809,7 +820,6 @@ class V0Converter:
             "source_channels": [],
             "frame_id": fallbacks["frame_id"],
             "is_undistorted": fallbacks["is_undistorted"],
-            "labels": None,
         }
 
     def _capture_time(self, log_token: str) -> str:

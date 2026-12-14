@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from t4_devkit.schema.v1 import SchemaName
 
 from ..checker import RecordsChecker, RuleID, RuleName, Severity
-from ..reference.files import partly_labeled_frames, point_labels_path
+from ..reference.files import partly_labeled_frames, point_label_files
 from ..registry import CHECKERS
 from ..result import Reason
 
@@ -24,23 +24,19 @@ class REC029(RecordsChecker):
     name = RuleName("point-labels-reserved")
     severity = Severity.ERROR
     description = (
-        "When a LiDAR channel has point labels ('lidar.labels'): the 'Category' with 'index' 0 "
-        "is named 'unpainted', and each frame's 'label' and 'instance' are both null on all points "
-        "or both set on all points."
+        "When the dataset has point labels ('LidarSeg' records): the 'Category' with 'index' 0 "
+        "is named 'unpainted', and in a channel's point label file each frame's 'label' and "
+        "'instance' are both null on all points or both set on all points."
     )
     tables = (
-        SchemaName.SENSOR,
+        SchemaName.LIDARSEG,
         SchemaName.CATEGORY,
     )
 
     def check(self, context: SanityContext) -> list[Reason] | None:
-        sensors = [
-            sensor
-            for sensor in context.load_records(SchemaName.SENSOR).unwrap()
-            if sensor.lidar is not None and sensor.lidar.labels is not None
-        ]
+        records = context.load_records(SchemaName.LIDARSEG).unwrap()
         failures = []
-        if sensors:
+        if records:
             names = [
                 c.name for c in context.load_records(SchemaName.CATEGORY).unwrap() if c.index == 0
             ]
@@ -50,16 +46,15 @@ class REC029(RecordsChecker):
                 failures.append(Reason(f"'Category' with 'index' 0 is {names}, not 'unpainted'"))
 
         data_root = context.data_root.unwrap()
-        for sensor in sensors:
-            path = point_labels_path(sensor, data_root)
-            if path is None or not path.is_file():  # per-frame files label every point
+        for path in point_label_files(records, data_root):
+            if path.suffix != ".parquet":  # the label file of one frame labels every point
                 continue
             frames = partly_labeled_frames(path)
             if frames:
                 failures.append(
                     Reason(
-                        f"Sensor {sensor.channel}: 'label' and 'instance' are not both null or "
-                        f"both set on all points of frames {frames[:10]}"
+                        f"{path.relative_to(data_root).as_posix()}: 'label' and 'instance' are "
+                        f"not both null or both set on all points of frames {frames[:10]}"
                     )
                 )
         return failures or None

@@ -163,9 +163,7 @@ class Capabilities:
             Task.DETECTION3D: bool(records(SchemaName.SAMPLE_ANNOTATION)),
             Task.DETECTION2D: any(ann.category_token in things for ann in object_anns),
             Task.SEGMENTATION2D: any(ann.mask is not None for ann in object_anns),
-            Task.SEGMENTATION3D: any(
-                sensor.lidar is not None and sensor.lidar.labels is not None for sensor in sensors
-            ),
+            Task.SEGMENTATION3D: bool(records(SchemaName.LIDARSEG)),
             Task.KEYPOINT: bool(records(SchemaName.KEYPOINT)),
             # states, or lamp instances linked to the map
             Task.TRAFFIC_LIGHT: bool(records(SchemaName.TRAFFIC_LIGHT))

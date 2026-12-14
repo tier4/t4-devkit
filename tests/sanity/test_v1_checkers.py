@@ -20,7 +20,8 @@ def test_rules_by_version() -> None:
 
     v1_reports = {report.id for report in sanity_check(SAMPLE_V1.as_posix()).reports}
     assert "STR006" not in v1_reports and "FMT001" not in v1_reports
-    assert {"STR001", "TIV001", "STR010", "FMT020", "FMT040"} <= v1_reports
+    assert {"STR001", "TIV001", "STR010", "FMT020", "FMT041"} <= v1_reports
+    assert {"REF012", "REF203", "REF208"} <= v1_reports  # the `lidarseg` rules
 
 
 def test_v1_sample_passes(tmp_path: Path) -> None:

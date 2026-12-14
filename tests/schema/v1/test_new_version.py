@@ -49,9 +49,11 @@ def test_new_version_replaces_point_labels(tmp_path: Path) -> None:
     labels_path = "annotation/lidarseg/LIDAR_TOP.parquet"
     before = (source_root / labels_path).read_bytes()
     new = NewVersion(source_root, tmp_path / "sample" / "1", changes="test: point labels")
-    path, _ = new.writer.write_lidar_labels(
+    path, _ = new.writer.write_point_labels(
         "LIDAR_TOP", [8, {"label": np.full(8, 2, dtype=np.uint8)}, 8]
     )
+    (lidarseg,) = new.tables[SchemaName.LIDARSEG]
+    lidarseg.sample_data_token = "lidar1"  # the labeled frame is now the second one
     manifest = new.save()
 
     assert path == labels_path
@@ -72,14 +74,13 @@ def test_new_version_removes_point_labels(tmp_path: Path) -> None:
     source_root = _source(tmp_path)
     labels_path = "annotation/lidarseg/LIDAR_TOP.parquet"
     new = NewVersion(source_root, tmp_path / "sample" / "1", changes="test: no point labels")
-    new.writer.remove_lidar_labels("LIDAR_TOP")
-    for sensor in new.tables[SchemaName.SENSOR]:
-        if sensor.lidar is not None:
-            sensor.lidar.labels = None
+    new.writer.remove_point_labels("LIDAR_TOP")
+    new.tables[SchemaName.LIDARSEG].clear()
     manifest = new.save()
 
     assert (source_root / labels_path).exists()
     assert labels_path not in [asset.path for asset in manifest.assets]
+    assert "lidarseg" not in manifest.tables
     assert "segmentation3d" not in [task.value for task in manifest.capabilities.tasks]
     reports = sanity_check((tmp_path / "sample").as_posix(), revision="1").reports
     assert not [report.id for report in reports if report.is_failed()]

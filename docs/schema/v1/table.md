@@ -35,7 +35,7 @@ Every label table (`sample_annotation`, `object_ann`, `keypoint`, `traffic_light
 
 They replace `automatic_annotation` and `autolabel_metadata` from 0.x. For 0.x readers, `automatic_annotation = (annotation_type != "manual")`.
 
-Labels sit on annotated frames (key frames): a `sample_annotation` on a `Sample` with `has_key_frame`, and an `object_ann` or `keypoint` on a `SampleData` with `is_key_frame`. Labeling a frame makes it a key frame, whatever the `annotation_type` (e.g. an interpolated box). An annotated frame may have no labels, e.g. when nothing was found or the labels are point-wise.
+Labels sit on annotated frames (key frames): a `sample_annotation` on a `Sample` with `has_key_frame`, and an `object_ann`, `keypoint` or `lidarseg` on a `SampleData` with `is_key_frame`. Labeling a frame makes it a key frame, whatever the `annotation_type` (e.g. an interpolated box). An annotated frame may have no labels, e.g. when nothing was found.
 
 ## Required Tables
 
@@ -161,7 +161,6 @@ Lidar {
   "source_channels":  <[str;N]> -- LiDAR channels merged into this one. Empty if not a concatenation.
   "frame_id":         <str> -- Coordinate frame of the stored points, "base_link" by default.
   "is_undistorted":   <bool> -- Whether points are motion and scan compensated.
-  "labels":           <option[str]> -- Path to the point-wise labels: the file "annotation/lidarseg/<CHANNEL>.parquet", or the folder "annotation/lidarseg/<CHANNEL>" for per-frame files. `null` without point-wise labels.
 }
 ```
 
@@ -409,6 +408,24 @@ object_ann {
 ```
 
 `RLE` is defined in [Schema Tables](../table.md#rle).
+
+### LidarSeg
+
+- Filename: `lidarseg.json`
+
+The point-wise (panoptic) labels of a LiDAR frame: one record per labeled frame. A frame without a record has no point-wise labels. The labels themselves are in the file the record names, one value per point (see [Point-wise Labels](./data.md#point-wise-labels)).
+
+```json
+lidarseg {
+  "token":              <str> -- Unique record identifier.
+  "sample_data_token":  <str> -- Foreign key to the `SampleData` table: the labeled LiDAR frame.
+  "filename":           <str> -- Path to the point label file: "annotation/lidarseg/<CHANNEL>.parquet", the same for every frame of the channel (the frame's row group is `sample_data.frame_index`), or the frame's own file "annotation/lidarseg/<CHANNEL>/<NAME>.bin" for a channel stored per frame.
+  "annotation_type":    <AnnotationType>
+  "provenance":         <option[str]>
+}
+```
+
+It has no `confidence`: a score per frame says nothing about its points.
 
 ### Keypoint
 

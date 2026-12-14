@@ -407,7 +407,7 @@ class SegmentationPointCloud(PointCloud):
 
     Deprecated:
         Kept only for 0.x datasets, whose labels are a separate `.bin` file. In 1.0, labels are
-        the channel's label file (`sensor.lidar.labels`) and come with `load_point_labels()`;
+        in the file the frame's `lidarseg` record names and come with `load_point_labels()`;
         `T4Devkit` no longer uses this class.
 
     Attributes:

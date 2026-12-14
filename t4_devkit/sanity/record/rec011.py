@@ -23,20 +23,17 @@ class REC011(RecordsChecker):
     name = RuleName("point-label-indices-presence")
     severity = Severity.ERROR
     description = (
-        "When a LiDAR channel has point labels ('lidar.labels'), every 'Category' has an "
+        "When the dataset has point labels ('LidarSeg' records), every 'Category' has an "
         "'index', and every 'Instance' of an 'is_thing' category an 'index'."
     )
     tables = (
-        SchemaName.SENSOR,
+        SchemaName.LIDARSEG,
         SchemaName.CATEGORY,
         SchemaName.INSTANCE,
     )
 
     def check(self, context: SanityContext) -> list[Reason] | None:
-        if not any(
-            sensor.lidar is not None and sensor.lidar.labels is not None
-            for sensor in context.load_records(SchemaName.SENSOR).unwrap()
-        ):
+        if not context.load_records(SchemaName.LIDARSEG).unwrap():
             return None
         categories = context.load_records(SchemaName.CATEGORY).unwrap()
         things = {category.token for category in categories if category.is_thing}

@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from t4_devkit.common.io import (
+    frame_point_labels_name,
     load_image,
     load_json,
     load_point_labels,
@@ -184,9 +185,8 @@ def test_point_labels(tmp_path: Path) -> None:
     assert load_point_labels(path, frame_index=1) is None
     assert load_point_labels(path, frame_index=2)["instance"].tolist() == [-1] * 3
 
-    folder = tmp_path / "LIDAR_TOP"
-    folder.mkdir()
-    label.tofile(folder / "00012.bin")
-    labels = load_point_labels(folder, filename="data/LIDAR_TOP/00012.pcd.bin")
+    # the label file of one frame, of a channel stored per frame
+    assert frame_point_labels_name("data/LIDAR_TOP/00012.pcd.bin") == "00012.bin"
+    label.tofile(tmp_path / "00012.bin")
+    labels = load_point_labels(tmp_path / "00012.bin")
     assert np.array_equal(labels["label"], label) and labels["instance"].tolist() == [-1] * 3
-    assert load_point_labels(folder, filename="data/LIDAR_TOP/00013.pcd.bin") is None

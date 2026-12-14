@@ -26,7 +26,7 @@ __all__ = (
     "save_pointcloud",
     "load_point_labels",
     "save_point_labels",
-    "frame_label_name",
+    "frame_point_labels_name",
     "load_image",
     "save_video",
     "file_sha256",
@@ -213,48 +213,39 @@ def _with_instance(frame: Mapping[str, np.ndarray] | int) -> Mapping[str, np.nda
     return {"label": frame["label"], "instance": np.full(len(frame["label"]), -1, np.int16)}
 
 
-def frame_label_name(filename: str) -> str:
-    """Return the name of the label file of a frame stored as its own point file: the point
-    file's name up to its first dot, with `.bin` (`data/LIDAR_TOP/00012.pcd.bin` has
+def frame_point_labels_name(filename: str) -> str:
+    """Return the name of the point label file of a frame stored as its own point file: the
+    point file's name up to its first dot, with `.bin` (`data/LIDAR_TOP/00012.pcd.bin` has
     `00012.bin`).
 
     Args:
         filename (str): `sample_data.filename` of the frame.
 
     Returns:
-        The file name, inside the folder `sensor.lidar.labels`.
+        The file name, inside the folder `annotation/lidarseg/<CHANNEL>`.
     """
     return os.path.basename(filename).split(".")[0] + ".bin"
 
 
 def load_point_labels(
-    labels: PathLike,
-    *,
-    frame_index: int | None = None,
-    filename: str | None = None,
+    filepath: PathLike, *, frame_index: int | None = None
 ) -> dict[str, np.ndarray] | None:
     """Load the point-wise labels of one LiDAR frame, one value per point in point order.
 
     Args:
-        labels (PathLike): `sensor.lidar.labels` under the dataset root: the label file of a
-            channel, or the folder of per-frame label files.
-        frame_index (int | None, optional): Frame to read from a label file.
-        filename (str | None, optional): `sample_data.filename` of the frame, to read from a
-            folder of per-frame label files.
+        filepath (PathLike): `lidarseg.filename` under the dataset root: the point label file
+            of the frame's channel (`.parquet`), or the frame's own label file (`.bin`).
+        frame_index (int | None, optional): `sample_data.frame_index` of the frame, to read
+            from a channel's point label file.
 
     Returns:
-        The arrays `label` (uint8) and `instance` (int16; all -1 for per-frame files, which
-        have none), or None if the frame has no labels. A frame without points gives empty
-        arrays in a label file, labeled or not.
+        The arrays `label` (uint8) and `instance` (int16; all -1 for a frame's own label file,
+        which has none), or None if the frame has no labels in a channel's file. A frame
+        without points gives empty arrays in a channel's file, labeled or not.
     """
-    labels = os.fspath(labels)
-    if labels.endswith(".parquet"):
-        return load_pointcloud(labels, frame_index=frame_index) or None
-    if filename is None:
-        raise ValueError("filename is required for per-frame label files")
-    filepath = os.path.join(labels, frame_label_name(filename))
-    if not os.path.exists(filepath):
-        return None
+    filepath = os.fspath(filepath)
+    if filepath.endswith(".parquet"):
+        return load_pointcloud(filepath, frame_index=frame_index) or None
     label = np.fromfile(filepath, dtype=np.uint8)
     return {"label": label, "instance": np.full(len(label), -1, dtype=np.int16)}
 

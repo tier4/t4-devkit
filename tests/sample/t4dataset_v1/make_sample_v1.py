@@ -234,7 +234,6 @@ def tables(
                     "source_channels": [],
                     "frame_id": "base_link",
                     "is_undistorted": True,
-                    "labels": labels_path,
                 },
                 "radar": None,
                 "hardware": {
@@ -405,6 +404,15 @@ def tables(
             }
             | label(),
         ],
+        "lidarseg": [
+            {
+                "token": "lidarseg0",
+                "sample_data_token": "lidar0",
+                "filename": labels_path,
+                "annotation_type": "manual",
+                "provenance": None,
+            }
+        ],
         "keypoint": [
             {
                 "token": "keypoint0",
@@ -519,7 +527,7 @@ def write(output_root: Path) -> None:
     writer = DatasetWriter(output_root)
     camera_video = writer.write_camera("CAM_FRONT", camera_frames(), FPS)
     lidar_path, _ = writer.write_lidar("LIDAR_TOP", lidar_frames(), LIDAR_FIELDS)
-    labels_path, _ = writer.write_lidar_labels("LIDAR_TOP", lidar_labels())
+    labels_path, _ = writer.write_point_labels("LIDAR_TOP", lidar_labels())
     with tempfile.TemporaryDirectory() as tmp:
         map_file = Path(tmp) / "lanelet2_map.osm"
         write_map(map_file)
