@@ -26,10 +26,12 @@ class NewVersion:
     editing, the manifest carried over with a `history` entry.
 
     The caller changes `tables` (e.g. replaces the labels of one task), then `save` writes them
-    and `manifest.json`. The files under `data/`, `map/` and `input_bag/` are hard-linked, so a
-    new version costs no sensor data space; where a link is not possible (another file system)
-    the file is copied, and `link=False` copies everything. Versions are never changed in place,
-    so linked files stay identical.
+    and `manifest.json`. The files under `data/`, `map/`, `input_bag/` and `annotation/lidarseg/`
+    are hard-linked, so a new version costs no sensor data space; where a link is not possible
+    (another file system) the file is copied, and `link=False` copies everything. Versions are
+    never changed in place, so linked files stay identical: new point labels are a new file,
+    written with `writer.write_point_labels`, which replaces the link, and
+    `writer.remove_point_labels` removes it.
 
     Examples:
         >>> new = NewVersion("<DATASET_ID>/3", "out/<DATASET_ID>/4", changes="kognic_to_t4: detection3d labels replaced")

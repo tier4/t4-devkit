@@ -156,12 +156,6 @@ class Capabilities:
             )
             for modality in SensorModality
         }
-        lidar_columns = {
-            field.name
-            for sensor in sensors
-            if sensor.lidar is not None
-            for field in sensor.lidar.fields
-        }
         samples = records(SchemaName.SAMPLE)
         things = {category.token for category in records(SchemaName.CATEGORY) if category.is_thing}
         object_anns = records(SchemaName.OBJECT_ANN)
@@ -169,7 +163,7 @@ class Capabilities:
             Task.DETECTION3D: bool(records(SchemaName.SAMPLE_ANNOTATION)),
             Task.DETECTION2D: any(ann.category_token in things for ann in object_anns),
             Task.SEGMENTATION2D: any(ann.mask is not None for ann in object_anns),
-            Task.SEGMENTATION3D: "label" in lidar_columns,
+            Task.SEGMENTATION3D: bool(records(SchemaName.LIDARSEG)),
             Task.KEYPOINT: bool(records(SchemaName.KEYPOINT)),
             # states, or lamp instances linked to the map
             Task.TRAFFIC_LIGHT: bool(records(SchemaName.TRAFFIC_LIGHT))
@@ -222,7 +216,7 @@ class TableEntry:
 
 @define
 class AssetEntry:
-    """A file asset, as in sensor, map or input bag file with its hash and size.
+    """A file asset, as in sensor, map, input bag or point label file with its hash and size.
 
     Attributes:
         path (str): Path relative to the dataset root.
@@ -314,7 +308,7 @@ class Manifest:
         capabilities (Capabilities): What the dataset contains.
         annotation_specifications (dict[str, AnnotationSpecification]): Specification per task.
         tables (dict[str, TableEntry]): Table files, keyed by table name.
-        assets (list[AssetEntry]): Sensor, map and input bag files.
+        assets (list[AssetEntry]): Sensor, map, input bag and point label files.
         provenance (Provenance): Where the data came from.
         project_id (str | None): Web.Auto project ID.
         source_project_id (str | None): Web.Auto source project ID.
@@ -327,7 +321,7 @@ class Manifest:
     """
 
     # Folders whose files are listed in `assets` (the tables, under `annotation/`, in `tables`).
-    ASSET_DIRS: ClassVar[tuple[str, ...]] = ("data", "map", "input_bag")
+    ASSET_DIRS: ClassVar[tuple[str, ...]] = ("data", "map", "input_bag", "annotation/lidarseg")
 
     schema_version: str = field(validator=validators.instance_of(str))
     dataset_id: str = field(validator=validators.instance_of(str))

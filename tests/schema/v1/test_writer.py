@@ -31,7 +31,7 @@ def test_round_trip(tmp_path: Path) -> None:
     dataset = load_dataset(SAMPLE_V1)
     data_root = tmp_path / "sample"  # named as the sample's `dataset_id`
     writer = DatasetWriter(data_root)
-    for directory in ("data", "map"):
+    for directory in ("data", "map", "annotation/lidarseg"):
         writer.copy(SAMPLE_V1 / directory, directory)
     manifest = writer.save(dataset.tables, _manifest_info(dataset))
 

@@ -1,0 +1,9 @@
+[
+  {
+    "token": "lidarseg0",
+    "sample_data_token": "lidar0",
+    "filename": "annotation/lidarseg/LIDAR_TOP.parquet",
+    "annotation_type": "manual",
+    "provenance": null
+  }
+]

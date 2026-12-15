@@ -2,7 +2,8 @@
 
 Three samples (frames): two key frames with one camera (CAM_FRONT, AV1) and one LiDAR
 (LIDAR_TOP, Parquet) frame each, then a non-key frame with a LiDAR frame only (a channel can be
-missing). One record in every optional table. All data is synthetic and deterministic.
+missing). The first frame has point labels. One record in every optional table. All data is
+synthetic and deterministic.
 
 Written with `DatasetWriter`, like a real dataset (no FFmpeg needed):
 
@@ -96,6 +97,16 @@ MAP_ADDITIONS = f"""
 """
 
 
+def lidar_labels() -> list[dict[str, np.ndarray] | int]:
+    """Point labels of the first frame (a car, some road, the rest unpainted); none on the
+    other frames."""
+    label = np.zeros(NUM_POINTS, dtype=np.uint8)
+    instance = np.full(NUM_POINTS, -1, dtype=np.int16)
+    label[:3], instance[:3] = 1, 0  # category_car, instance_car
+    label[3:6] = 2  # category_road
+    return [{"label": label, "instance": instance}] + [NUM_POINTS] * (NUM_SAMPLES - 1)
+
+
 def write_map(path: Path) -> None:
     """Write the 0.x sample's map with the traffic light added."""
     osm = (ROOT.parent / "t4dataset" / MAP_PATH).read_text()
@@ -110,7 +121,9 @@ def label(
     return {"annotation_type": annotation_type, "provenance": provenance, "confidence": confidence}
 
 
-def tables(camera_video: dict, lidar_path: str, map_sha256: str) -> dict[str, list[dict]]:
+def tables(
+    camera_video: dict, lidar_path: str, labels_path: str, map_sha256: str
+) -> dict[str, list[dict]]:
     identity = [1.0, 0.0, 0.0, 0.0]
     zero = [0.0, 0.0, 0.0]
     samples = [f"sample{i}" for i in range(NUM_SAMPLES)]
@@ -302,9 +315,18 @@ def tables(camera_video: dict, lidar_path: str, map_sha256: str) -> dict[str, li
         ],
         "category": [
             {
+                "token": "category_unpainted",
+                "name": "unpainted",
+                "index": 0,
+                "description": None,
+                "is_thing": False,
+                "has_orientation": False,
+                "has_number": False,
+            },
+            {
                 "token": "category_car",
                 "name": "car",
-                "index": None,
+                "index": 1,
                 "description": None,
                 "is_thing": True,
                 "has_orientation": False,
@@ -313,7 +335,7 @@ def tables(camera_video: dict, lidar_path: str, map_sha256: str) -> dict[str, li
             {
                 "token": "category_road",
                 "name": "road",
-                "index": None,
+                "index": 2,
                 "description": None,
                 "is_thing": False,
                 "has_orientation": False,
@@ -328,7 +350,7 @@ def tables(camera_video: dict, lidar_path: str, map_sha256: str) -> dict[str, li
             {
                 "token": "instance_car",
                 "name": "sample::0",
-                "index": None,
+                "index": 0,
                 "category_token": "category_car",
                 # its 3D boxes and its 2D label
                 "nbr_annotations": NUM_FRAMES + 1,
@@ -381,6 +403,15 @@ def tables(camera_video: dict, lidar_path: str, map_sha256: str) -> dict[str, li
                 "number": None,
             }
             | label(),
+        ],
+        "lidarseg": [
+            {
+                "token": "lidarseg0",
+                "sample_data_token": "lidar0",
+                "filename": labels_path,
+                "annotation_type": "manual",
+                "provenance": None,
+            }
         ],
         "keypoint": [
             {
@@ -496,6 +527,7 @@ def write(output_root: Path) -> None:
     writer = DatasetWriter(output_root)
     camera_video = writer.write_camera("CAM_FRONT", camera_frames(), FPS)
     lidar_path, _ = writer.write_lidar("LIDAR_TOP", lidar_frames(), LIDAR_FIELDS)
+    labels_path, _ = writer.write_point_labels("LIDAR_TOP", lidar_labels())
     with tempfile.TemporaryDirectory() as tmp:
         map_file = Path(tmp) / "lanelet2_map.osm"
         write_map(map_file)
@@ -503,7 +535,7 @@ def write(output_root: Path) -> None:
     map_sha256 = hashlib.sha256((output_root / MAP_PATH).read_bytes()).hexdigest()
     records = {
         SchemaName(name): [SCHEMAS.get(SchemaName(name)).from_dict(data) for data in rows]
-        for name, rows in tables(camera_video, lidar_path, map_sha256).items()
+        for name, rows in tables(camera_video, lidar_path, labels_path, map_sha256).items()
     }
     writer.save(records, MANIFEST_INFO)
 

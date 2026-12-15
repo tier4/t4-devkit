@@ -10,10 +10,13 @@ import pytest
 from PIL import Image
 
 from t4_devkit.common.io import (
+    frame_point_labels_name,
     load_image,
     load_json,
+    load_point_labels,
     load_pointcloud,
     save_json,
+    save_point_labels,
     save_pointcloud,
     save_video,
 )
@@ -184,3 +187,32 @@ def test_save_pointcloud_null_column(tmp_path: Path) -> None:
     again = tmp_path / "again.parquet"
     save_pointcloud(again, [load_pointcloud(path, frame_index=i) for i in range(2)], fields)
     assert list(load_pointcloud(again, frame_index=1)) == ["x"]
+
+
+def test_point_labels(tmp_path: Path) -> None:
+    """A label file has one row group per frame: a frame's labels (`instance` -1 when not
+    given), or as many null rows as the frame has points; per-frame files hold `label` only."""
+    path = tmp_path / "LIDAR_TOP.parquet"
+    label = np.array([0, 3, 3], dtype=np.uint8)
+    instance = np.array([-1, 0, 1], dtype=np.int16)
+    frames = [{"label": label, "instance": instance}, np.int64(5), {"label": label}]
+    assert save_point_labels(path, frames) == 3
+    with pytest.raises(ValueError, match="needs 'label'"):
+        save_point_labels(tmp_path / "no_label.parquet", [{"instance": instance}])
+
+    parquet = pq.ParquetFile(path)
+    assert [parquet.metadata.row_group(i).num_rows for i in range(3)] == [3, 5, 3]
+    assert [(f.name, str(f.type)) for f in parquet.schema_arrow] == [
+        ("label", "uint8"),
+        ("instance", "int16"),
+    ]
+    labels = load_point_labels(path, frame_index=0)
+    assert np.array_equal(labels["label"], label) and np.array_equal(labels["instance"], instance)
+    assert load_point_labels(path, frame_index=1) is None
+    assert load_point_labels(path, frame_index=2)["instance"].tolist() == [-1] * 3
+
+    # the label file of one frame, of a channel stored per frame
+    assert frame_point_labels_name("data/LIDAR_TOP/00012.pcd.bin") == "00012.bin"
+    label.tofile(tmp_path / "00012.bin")
+    labels = load_point_labels(tmp_path / "00012.bin")
+    assert np.array_equal(labels["label"], label) and labels["instance"].tolist() == [-1] * 3
