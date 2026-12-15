@@ -24,7 +24,7 @@ class REF206(RecordsChecker):
     """A checker of REF206."""
 
     id = RuleID("REF206")
-    name = RuleName("lidar-num-points")
+    name = RuleName("sample-data-num-points")
     severity = Severity.ERROR
     description = "'SampleData.num_points' equals the number of points in its frame, when set."
     tables = (
@@ -35,11 +35,11 @@ class REF206(RecordsChecker):
     def check(self, context: SanityContext) -> list[Reason] | None:
         data_root = context.data_root.unwrap()
         files = {
-            sensor.token: data_root.joinpath(sensor.lidar.container.path)
+            sensor.token: data_root.joinpath(points.container.path)
             for sensor in context.load_records(SchemaName.SENSOR).unwrap()
-            if sensor.lidar is not None
-            and sensor.lidar.container.path is not None
-            and sensor.lidar.container.format.value == "parquet"
+            if (points := sensor.lidar or sensor.radar) is not None
+            and points.container.path is not None
+            and points.container.format.value == "parquet"
         }
         row_counts = {
             token: _row_group_sizes(path) for token, path in files.items() if path.exists()

@@ -95,4 +95,27 @@ Point-wise labels of such a channel are one file per labeled frame, as in 0.x: t
 
 ## Radar
 
-Radar is not defined in 1.0.
+Each radar channel is one Parquet file, `data/<CHANNEL>/<CHANNEL>.parquet`, written like the LiDAR file: one row group per scan, in time order, with lossless `zstd` compression. `sample_data.frame_index` is the row group of a scan and `sample_data.num_points` its number of detections.
+
+The file holds the detections as the sensor's decoder gives them. The columns are listed in `sensor.radar.fields`, so each radar model declares its own. Every column has a value on every detection: there are no nulls. Detections are stored in the radar's own coordinate frame (`sensor.radar.frame_id`) and are not transformed or motion compensated; `sensor.translation` and `sensor.rotation` give the radar's pose relative to `base_link`.
+
+Only detections are stored. The object list some radars track internally is not.
+
+For the Continental ARS548, the columns are the fields of Nebula's `PointARS548Detection`:
+
+| Column                         | Type      | Description                                                       |
+| ------------------------------ | --------- | ----------------------------------------------------------------- |
+| `x`, `y`, `z`                  | `float32` | Position in the radar frame, in meters.                           |
+| `azimuth`, `azimuth_std`       | `float32` | Azimuth angle and its standard deviation, in radians.             |
+| `elevation`, `elevation_std`   | `float32` | Elevation angle and its standard deviation, in radians.           |
+| `range`, `range_std`           | `float32` | Distance and its standard deviation, in meters.                   |
+| `range_rate`, `range_rate_std` | `float32` | Radial velocity and its standard deviation, in meters per second. |
+| `rcs`                          | `int8`    | Radar cross section, as the sensor reports it.                    |
+| `measurement_id`               | `uint16`  | Id of the detection within the scan.                              |
+| `positive_predictive_value`    | `uint8`   | Positive predictive value, as the decoder gives it.               |
+| `classification`               | `uint8`   | Class the sensor gives the detection.                             |
+| `multi_target_probability`     | `uint8`   | Multi-target probability, as the decoder gives it.                |
+| `object_id`                    | `uint16`  | Object id the sensor gives the detection.                         |
+| `ambiguity_flag`               | `uint8`   | Ambiguity flag, as the decoder gives it.                          |
+
+The radar files of 0.x datasets are not part of 1.0 and are not read.

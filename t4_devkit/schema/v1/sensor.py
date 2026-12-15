@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 from enum import Enum, unique
-from typing import Any
-
 from attrs import define, field, validators
 
 from t4_devkit.common.converter import to_quaternion
@@ -18,10 +16,11 @@ __all__ = [
     "VideoFormat",
     "Video",
     "Camera",
-    "LidarContainerFormat",
-    "LidarContainer",
-    "LidarField",
+    "PointCloudContainerFormat",
+    "PointCloudContainer",
+    "PointCloudField",
     "Lidar",
+    "Radar",
     "Hardware",
     "Sensor",
 ]
@@ -123,8 +122,8 @@ class Camera:
 
 
 @unique
-class LidarContainerFormat(str, Enum):
-    """File format of a LiDAR channel."""
+class PointCloudContainerFormat(str, Enum):
+    """File format of a LiDAR or radar channel."""
 
     PARQUET = "parquet"
     PCD = "pcd"
@@ -132,25 +131,25 @@ class LidarContainerFormat(str, Enum):
 
 
 @define
-class LidarContainer:
-    """How a LiDAR channel's points are stored.
+class PointCloudContainer:
+    """How the points of a LiDAR or radar channel are stored.
 
     Attributes:
-        format (LidarContainerFormat): File format.
+        format (PointCloudContainerFormat): File format.
         path (str | None): Path to the file, or None for per-frame files.
         frame_count (int): Number of frames.
         compression (str): Compression profile, e.g. "zstd", or "none".
     """
 
-    format: LidarContainerFormat = field(converter=LidarContainerFormat)
+    format: PointCloudContainerFormat = field(converter=PointCloudContainerFormat)
     path: str | None = field(validator=validators.optional(validators.instance_of(str)))
     frame_count: int = field(validator=(validators.instance_of(int), validators.ge(0)))
     compression: str = field(validator=validators.instance_of(str))
 
 
 @define
-class LidarField:
-    """A point field of a LiDAR channel.
+class PointCloudField:
+    """A point field of a LiDAR or radar channel.
 
     Attributes:
         name (str): Field name, e.g. "x".
@@ -166,21 +165,21 @@ class Lidar:
     """LiDAR block of a sensor.
 
     Attributes:
-        container (LidarContainer): How the points are stored.
-        fields (list[LidarField]): Point fields in column order.
+        container (PointCloudContainer): How the points are stored.
+        fields (list[PointCloudField]): Point fields in column order.
         source_channels (list[str]): LiDAR channels merged into this one; empty if none.
         frame_id (str): Coordinate frame of the stored points.
         is_undistorted (bool): Whether points are motion and scan compensated.
     """
 
-    container: LidarContainer = field(
-        converter=lambda x: LidarContainer(**x) if isinstance(x, dict) else x,
-        validator=validators.instance_of(LidarContainer),
+    container: PointCloudContainer = field(
+        converter=lambda x: PointCloudContainer(**x) if isinstance(x, dict) else x,
+        validator=validators.instance_of(PointCloudContainer),
     )
-    fields: list[LidarField] = field(
-        converter=lambda x: [LidarField(**v) if isinstance(v, dict) else v for v in x],
+    fields: list[PointCloudField] = field(
+        converter=lambda x: [PointCloudField(**v) if isinstance(v, dict) else v for v in x],
         validator=validators.deep_iterable(
-            validators.instance_of(LidarField), validators.instance_of(list)
+            validators.instance_of(PointCloudField), validators.instance_of(list)
         ),
     )
     source_channels: list[str] = field(
@@ -190,6 +189,34 @@ class Lidar:
     )
     frame_id: str = field(validator=validators.instance_of(str))
     is_undistorted: bool = field(validator=validators.instance_of(bool))
+
+
+@define
+class Radar:
+    """Radar block of a sensor.
+
+    Attributes:
+        container (PointCloudContainer): How the detections are stored: one Parquet file per channel.
+        fields (list[PointCloudField]): Detection fields in column order.
+        frame_id (str): Coordinate frame of the stored detections, the radar's own.
+    """
+
+    container: PointCloudContainer = field(
+        converter=lambda x: PointCloudContainer(**x) if isinstance(x, dict) else x,
+        validator=validators.instance_of(PointCloudContainer),
+    )
+    fields: list[PointCloudField] = field(
+        converter=lambda x: [PointCloudField(**v) if isinstance(v, dict) else v for v in x],
+        validator=validators.deep_iterable(
+            validators.instance_of(PointCloudField), validators.instance_of(list)
+        ),
+    )
+    frame_id: str = field(validator=validators.instance_of(str))
+
+    @container.validator
+    def _check_container(self, attribute, value: PointCloudContainer) -> None:
+        if value.format != PointCloudContainerFormat.PARQUET or value.path is None:
+            raise ValueError("a radar channel is stored as one Parquet file")
 
 
 @define
@@ -224,7 +251,7 @@ class Sensor(SchemaBase):
         rotation (Quaternion): Sensor orientation relative to base_link, as [w, x, y, z].
         camera (Camera | None): Camera block, set when modality is camera.
         lidar (Lidar | None): LiDAR block, set when modality is lidar.
-        radar (dict[str, Any] | None): Radar block, not defined in 1.0.
+        radar (Radar | None): Radar block, set when modality is radar.
         hardware (Hardware | None): Sensor hardware identity.
 
     Shortcuts (filled by `T4Tables`):
@@ -247,8 +274,9 @@ class Sensor(SchemaBase):
         converter=lambda x: Lidar(**x) if isinstance(x, dict) else x,
         validator=validators.optional(validators.instance_of(Lidar)),
     )
-    radar: dict[str, Any] | None = field(
-        validator=validators.optional(validators.instance_of(dict))
+    radar: Radar | None = field(
+        converter=lambda x: Radar(**x) if isinstance(x, dict) else x,
+        validator=validators.optional(validators.instance_of(Radar)),
     )
     hardware: Hardware | None = field(
         converter=lambda x: Hardware(**x) if isinstance(x, dict) else x,
