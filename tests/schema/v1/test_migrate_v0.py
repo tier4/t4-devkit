@@ -496,3 +496,20 @@ def test_migrate_packed_lidar(tmp_path: Path) -> None:
         for name in expected:
             assert points[name].tobytes() == expected[name].tobytes()
     assert frame.num_points == 8
+
+
+def test_migrate_packed_lidar_labels(tmp_path: Path) -> None:
+    """The labels of frames kept only in a t4pack become the channel's point label file."""
+    data_root = _semseg_copy(tmp_path)
+    _add_unpainted(data_root)
+    channel = data_root / "data/LIDAR_TOP"
+    pack_directory(channel)
+    delete_loose_frames(channel)
+
+    migrator = _migrate_lidar(data_root, tmp_path / "sample")
+
+    (lidarseg,) = migrator.tables(SchemaName.LIDARSEG)
+    assert lidarseg.filename == "annotation/lidarseg/LIDAR_TOP.parquet"
+    path = tmp_path / "sample" / lidarseg.filename
+    assert load_point_labels(path, frame_index=0)["label"].tolist() == [0, 1, 2, 3, 4, 0, 1, 2]
+    assert load_point_labels(path, frame_index=1) is None
