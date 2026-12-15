@@ -50,7 +50,7 @@ class SampleData(SchemaBase):
         frame_index (int | None): Index of the frame inside the channel file, or None for
             per-frame files.
         fileformat (FileFormat): Format of the file.
-        num_points (int | None): Number of points in the frame. LiDAR only.
+        num_points (int | None): Number of points in the frame. LiDAR and radar only.
         timestamp (int): Unix time stamp [us].
         is_key_frame (bool): Whether this frame was annotated (per channel).
         is_valid (bool): False if the frame has a sensor drop or synchronization failure.

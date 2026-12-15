@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import os.path as osp
-import struct
-import warnings
 from abc import abstractmethod
-from typing import TYPE_CHECKING, ClassVar, Sequence, TypeVar
+from typing import TYPE_CHECKING, Sequence, TypeVar
 
 import numpy as np
 from attrs import define, field
@@ -281,124 +279,30 @@ class LidarPointCloud(PointCloud):
 
 @define
 class RadarPointCloud(PointCloud):
-    """A dataclass to represent radar pointcloud.
-
-    Placeholder carried over from nuScenes: `from_file` reads the nuScenes radar PCD layout
-    (18 fields). tier4_perception_dataset stores radar as `RadarTracks` JSON, which it does
-    not read, and radar is not part of 1.0 yet.
+    """A dataclass to represent one scan of a radar channel.
 
     Attributes:
-        points (NDArrayFloat): Points matrix in the shape of (18, N).
+        points (NDArrayFloat): Detections matrix in the shape of (18, N), one row per field of
+            `sensor.radar.fields`, in order. 18 is the number of fields of a Continental ARS548.
     """
-
-    # class variables
-    invalid_states: ClassVar[list[int]] = [0]
-    dynprop_states: ClassVar[list[int]] = list(range(7))
-    ambig_states: ClassVar[list[int]] = [3]
 
     @staticmethod
     def num_dims() -> int:
         return 18
 
     @classmethod
-    def from_file(
-        cls,
-        filepath: str,
-        invalid_states: list[int] | None = None,
-        dynprop_states: list[int] | None = None,
-        ambig_states: list[int] | None = None,
-        metainfo_filepath: str | None = None,
-    ) -> Self:
-        warnings.warn(
-            "T4 radar is not implemented: RadarPointCloud reads the nuScenes radar PCD layout only.",
-            stacklevel=2,
-        )
-        assert filepath.endswith(".pcd"), f"Unexpected filetype: {filepath}"
+    def from_file(cls, filepath: str, frame_index: int) -> Self:
+        """Create an object from the file of a radar channel.
 
-        metadata: list[str] = []
-        with open(filepath, "rb") as f:
-            for line in f:
-                line = line.strip().decode("utf-8")
-                metadata.append(line)
-                if line.startswith("DATA"):
-                    break
+        Args:
+            filepath (str): `.parquet` file of the channel.
+            frame_index (int): Scan to read (one row group per scan).
 
-            data_binary = f.read()
-
-        # Get the header rows and check if they appear as expected.
-        assert metadata[0].startswith("#"), "First line must be comment"
-        assert metadata[1].startswith("VERSION"), "Second line must be VERSION"
-        sizes = metadata[3].split(" ")[1:]
-        types = metadata[4].split(" ")[1:]
-        counts = metadata[5].split(" ")[1:]
-        width = int(metadata[6].split(" ")[1])
-        height = int(metadata[7].split(" ")[1])
-        data = metadata[10].split(" ")[1]
-        feature_count = len(types)
-        assert width > 0
-        assert len([c for c in counts if c != c]) == 0, "Error: COUNT not supported!"
-        assert height == 1, "Error: height != 0 not supported!"
-        assert data == "binary"
-
-        # Lookup table for how to decode the binaries.
-        unpacking_lut = {
-            "F": {2: "e", 4: "f", 8: "d"},
-            "I": {1: "b", 2: "h", 4: "i", 8: "q"},
-            "U": {1: "B", 2: "H", 4: "I", 8: "Q"},
-        }
-        types_str = "".join([unpacking_lut[t][int(s)] for t, s in zip(types, sizes)])
-
-        # Decode each point.
-        offset = 0
-        point_count = width
-        points = []
-        for i in range(point_count):
-            point = []
-            for p in range(feature_count):
-                start_p = offset
-                end_p = start_p + int(sizes[p])
-                assert end_p < len(data_binary)
-                point_p = struct.unpack(types_str[p], data_binary[start_p:end_p])[0]
-                point.append(point_p)
-                offset = end_p
-            points.append(point)
-
-        # A NaN in the first point indicates an empty pointcloud.
-        point = np.array(points[0])
-        if np.any(np.isnan(point)):
-            metainfo = (
-                PointCloudMetainfo.from_file(metainfo_filepath)
-                if metainfo_filepath is not None
-                else None
-            )
-            return cls(np.zeros((feature_count, 0)), metainfo=metainfo)
-
-        # Convert to numpy matrix.
-        points = np.array(points).transpose()
-
-        # If no parameters are provided, use default settings.
-        invalid_states = cls.invalid_states if invalid_states is None else invalid_states
-        dynprop_states = cls.dynprop_states if dynprop_states is None else dynprop_states
-        ambig_states = cls.ambig_states if ambig_states is None else ambig_states
-
-        # Filter points with an invalid state.
-        valid = [p in invalid_states for p in points[-4, :]]
-        points = points[:, valid]
-
-        # Filter by dynProp.
-        valid = [p in dynprop_states for p in points[3, :]]
-        points = points[:, valid]
-
-        # Filter by ambig_state.
-        valid = [p in ambig_states for p in points[11, :]]
-        points = points[:, valid]
-
-        metainfo = (
-            PointCloudMetainfo.from_file(metainfo_filepath)
-            if metainfo_filepath is not None
-            else None
-        )
-        return cls(points, metainfo=metainfo)
+        Returns:
+            Self instance.
+        """
+        columns = load_pointcloud(filepath, frame_index=frame_index)
+        return cls(np.vstack([values.astype(np.float32) for values in columns.values()]))
 
 
 @define

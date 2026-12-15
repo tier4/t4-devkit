@@ -12,7 +12,7 @@ from t4_devkit.common.io import load_image, load_json, load_pointcloud
 
 from .loader import load_dataset
 from .name import SchemaName
-from .sensor import LidarContainer, LidarField
+from .sensor import PointCloudContainer, PointCloudField
 from .writer import DatasetWriter
 
 if TYPE_CHECKING:
@@ -135,10 +135,10 @@ class V0Migrator:
             self._index_instances()
         path, frame_count = self.writer.write_lidar(sensor.channel, frames, fields)
 
-        sensor.lidar.container = LidarContainer(
+        sensor.lidar.container = PointCloudContainer(
             format="parquet", path=path, frame_count=frame_count, compression="zstd"
         )
-        sensor.lidar.fields = [LidarField(name=name, dtype=dtype) for name, dtype in fields]
+        sensor.lidar.fields = [PointCloudField(name=name, dtype=dtype) for name, dtype in fields]
         for frame_index, record in enumerate(records):
             record.filename = path
             record.frame_index = frame_index
@@ -157,7 +157,7 @@ class V0Migrator:
         with_frames = {lidar.token for lidar in self.lidars()}
         for source in self.tables(SchemaName.SENSOR):
             if source.channel in sensor.lidar.source_channels and source.token not in with_frames:
-                source.lidar.container = LidarContainer(
+                source.lidar.container = PointCloudContainer(
                     format="parquet",
                     path=None,
                     frame_count=source.lidar.container.frame_count,

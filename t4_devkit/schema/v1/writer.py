@@ -86,6 +86,29 @@ class DatasetWriter:
         frame_count = save_pointcloud(self.output_root / path, frames, fields, **kwargs)
         return path, frame_count
 
+    def write_radar(
+        self,
+        channel: str,
+        frames: Iterable[Mapping[str, np.ndarray]],
+        fields: Sequence[tuple[str, str]],
+        **kwargs: Any,
+    ) -> tuple[str, int]:
+        """Write the scans of a radar channel to `data/<CHANNEL>/<CHANNEL>.parquet`.
+
+        Args:
+            channel (str): Channel name.
+            frames (Iterable[Mapping[str, np.ndarray]]): Detection fields per scan.
+            fields (Sequence[tuple[str, str]]): (name, dtype) of each column.
+            **kwargs: Options of `save_pointcloud`.
+
+        Returns:
+            The path relative to the dataset root and the number of scans.
+
+        Raises:
+            FileExistsError: If the channel's file is already written.
+        """
+        return self.write_lidar(channel, frames, fields, **kwargs)
+
     def write_point_labels(
         self,
         channel: str,
