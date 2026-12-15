@@ -14,6 +14,7 @@ from t4_devkit.common.io import (
     load_point_labels,
     load_pointcloud,
 )
+from t4_devkit.common.t4pack import delete_loose_frames, pack_directory
 from t4_devkit.sanity import sanity_check
 from t4_devkit.schema.v1 import SchemaName, V0Migrator
 from tests.helpers import SAMPLE_V0, SampleCopy
@@ -471,3 +472,44 @@ def test_migrate_camera_given_images(tmp_path: Path) -> None:
     sensor = migrator.cameras()[0]
     with pytest.raises(ValueError, match="640x480, but CAM_FRONT is 800x600"):
         migrator.migrate_camera(sensor, [np.zeros((480, 640, 3), dtype=np.uint8)] * 3)
+
+
+def test_migrate_packed_lidar(tmp_path: Path) -> None:
+    """Frames kept only in a t4pack migrate to the same Parquet file as the loose frames."""
+    packed = SampleCopy(tmp_path, source=SAMPLE_V0, name="packed").root
+    channel = packed / "data/LIDAR_TOP"
+    pack_directory(channel)
+    delete_loose_frames(channel)
+    assert not list(packed.glob("data/LIDAR_TOP/*.pcd.bin"))
+
+    with pytest.warns(UserWarning):
+        loose_migrator = _migrate_lidar(SAMPLE_V0, tmp_path / "from_loose")
+    with pytest.warns(UserWarning):
+        packed_migrator = _migrate_lidar(packed, tmp_path / "from_packed")
+
+    assert packed_migrator.notes == loose_migrator.notes
+    path = "data/LIDAR_TOP/LIDAR_TOP.parquet"
+    for i, frame in enumerate(_lidar_frames(packed_migrator)):
+        expected = load_pointcloud(tmp_path / "from_loose" / path, frame_index=i)
+        points = load_pointcloud(tmp_path / "from_packed" / frame.filename, frame_index=i)
+        assert list(points) == list(expected)
+        for name in expected:
+            assert points[name].tobytes() == expected[name].tobytes()
+    assert frame.num_points == 8
+
+
+def test_migrate_packed_lidar_labels(tmp_path: Path) -> None:
+    """The labels of frames kept only in a t4pack become the channel's point label file."""
+    data_root = _semseg_copy(tmp_path)
+    _add_unpainted(data_root)
+    channel = data_root / "data/LIDAR_TOP"
+    pack_directory(channel)
+    delete_loose_frames(channel)
+
+    migrator = _migrate_lidar(data_root, tmp_path / "sample")
+
+    (lidarseg,) = migrator.tables(SchemaName.LIDARSEG)
+    assert lidarseg.filename == "annotation/lidarseg/LIDAR_TOP.parquet"
+    path = tmp_path / "sample" / lidarseg.filename
+    assert load_point_labels(path, frame_index=0)["label"].tolist() == [0, 1, 2, 3, 4, 0, 1, 2]
+    assert load_point_labels(path, frame_index=1) is None
