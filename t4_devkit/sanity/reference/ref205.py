@@ -7,7 +7,7 @@ from t4_devkit.schema.v1 import SchemaName
 from ..checker import RecordsChecker, RuleID, RuleName, Severity
 from ..registry import CHECKERS
 from ..result import Reason
-from .files import describe_point_file, describe_video_file
+from .files import describe_point_file, describe_radar_file, describe_video_file
 
 if TYPE_CHECKING:
     from ..context import SanityContext
@@ -25,7 +25,8 @@ class REF205(RecordsChecker):
     severity = Severity.ERROR
     description = (
         "Each channel file matches its 'sensor' row: Parquet columns, dtypes and one row group per "
-        "frame; video codec, pixel format, bit depth, timescale, frame count and frame size."
+        "frame; video codec, pixel format, bit depth, timescale, frame count and frame size. "
+        "A radar file has x, y, z and no nulls."
     )
     tables = (SchemaName.SENSOR,)
 
@@ -41,4 +42,6 @@ class REF205(RecordsChecker):
                 path = data_root.joinpath(points.container.path)
                 if path.exists() and points.container.format.value == "parquet":
                     failures += describe_point_file(sensor, path)
+                    if sensor.radar is not None:
+                        failures += describe_radar_file(sensor, path)
         return failures or None

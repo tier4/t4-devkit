@@ -4,7 +4,7 @@ import importlib.metadata
 import json
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np
 import pypcd4
@@ -106,8 +106,28 @@ class DatasetWriter:
 
         Raises:
             FileExistsError: If the channel's file is already written.
+            ValueError: If `fields` lacks `x`, `y` or `z`, or a scan lacks a field.
         """
-        return self.write_lidar(channel, frames, fields, **kwargs)
+        names = [name for name, _ in fields]
+        missing = [name for name in ("x", "y", "z") if name not in names]
+        if missing:
+            raise ValueError(f"{channel}: a radar channel needs the fields {missing}")
+        return self.write_lidar(
+            channel, self._complete_scans(channel, frames, names), fields, **kwargs
+        )
+
+    def _complete_scans(
+        self, channel: str, frames: Iterable[Mapping[str, np.ndarray]], names: Sequence[str]
+    ) -> Iterator[Mapping[str, np.ndarray]]:
+        """Yields the scans of a radar channel, refusing one that lacks a field.
+
+        A radar column has no nulls, unlike a LiDAR column.
+        """
+        for index, frame in enumerate(frames):
+            missing = [name for name in names if frame.get(name) is None]
+            if missing:
+                raise ValueError(f"{channel}: scan {index} has no values for {missing}")
+            yield frame
 
     def write_point_labels(
         self,

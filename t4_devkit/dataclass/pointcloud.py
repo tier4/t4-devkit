@@ -281,14 +281,37 @@ class LidarPointCloud(PointCloud):
 class RadarPointCloud(PointCloud):
     """A dataclass to represent one scan of a radar channel.
 
+    The number of rows depends on the radar model: one row per field of `sensor.radar.fields`.
+
     Attributes:
-        points (NDArrayFloat): Detections matrix in the shape of (18, N), one row per field of
-            `sensor.radar.fields`, in order. 18 is the number of fields of a Continental ARS548.
+        points (NDArrayFloat): Detections matrix in the shape of (F, N). The first three rows
+            are x, y, z; the others are the radar's other fields.
+        fields (list[str]): Name of each row of `points`. Empty if not given.
     """
+
+    points: NDArrayFloat = field(converter=np.array)
+    metainfo: PointCloudMetainfo | None = field(default=None)
+    fields: list[str] = field(factory=list, kw_only=True)
+
+    @points.validator
+    def _check_dims(self, attribute, value) -> None:
+        if value.shape[0] < self.num_dims():
+            raise ValueError(
+                f"Expected at least {self.num_dims()} rows (x, y, z), but got {value.shape[0]}"
+            )
+
+    @fields.validator
+    def _check_fields(self, attribute, value) -> None:
+        if value and len(value) != self.points.shape[0]:
+            raise ValueError(f"{len(value)} field names for {self.points.shape[0]} rows")
 
     @staticmethod
     def num_dims() -> int:
-        return 18
+        """Return the number of rows every radar scan has: x, y, z.
+
+        A scan has more rows than this, one per field of its radar model (see `fields`).
+        """
+        return 3
 
     @classmethod
     def from_file(cls, filepath: str, frame_index: int) -> Self:
@@ -299,10 +322,21 @@ class RadarPointCloud(PointCloud):
             frame_index (int): Scan to read (one row group per scan).
 
         Returns:
-            Self instance.
+            Self instance. Its rows are x, y, z, then the other columns in file order.
+
+            A value that is null in the file is NaN.
+
+        Raises:
+            ValueError: If the file has no `x`, `y` or `z` column.
         """
-        columns = load_pointcloud(filepath, frame_index=frame_index)
-        return cls(np.vstack([values.astype(np.float32) for values in columns.values()]))
+        columns = load_pointcloud(filepath, frame_index=frame_index, keep_null=True)
+        position = ["x", "y", "z"]
+        missing = [name for name in position if name not in columns]
+        if missing:
+            raise ValueError(f"{filepath} has no column {missing}")
+        names = position + [name for name in columns if name not in position]
+        points = np.vstack([columns[name].astype(np.float32) for name in names])
+        return cls(points, fields=names)
 
 
 @define

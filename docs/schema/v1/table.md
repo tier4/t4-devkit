@@ -172,7 +172,7 @@ Radar {
     "frame_count":    <int> -- Number of scans.
     "compression":    <str> -- Compression profile, e.g. "zstd".
   }
-  "fields":           <[{"name": str, "dtype": str};N]> -- Detection fields in column order, e.g. {"name": "range_rate", "dtype": "float32"}.
+  "fields":           <[{"name": str, "dtype": str};N]> -- Detection fields in column order, e.g. {"name": "range_rate", "dtype": "float32"}. Always includes "x", "y", "z".
   "frame_id":         <str> -- Coordinate frame of the stored detections, the radar's own, e.g. "front_center/radar_link".
 }
 ```

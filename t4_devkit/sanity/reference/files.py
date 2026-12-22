@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "describe_point_file",
+    "describe_radar_file",
     "describe_point_label_file",
     "describe_frame_point_labels",
     "point_labels_filename",
@@ -38,6 +39,23 @@ def describe_point_file(sensor: Sensor, path: Path) -> list[Reason]:
     sensor row (columns, dtypes, frames)."""
     declared = [(field.name, field.dtype) for field in (sensor.lidar or sensor.radar).fields]
     return _describe_parquet(sensor, pq.ParquetFile(path), declared, "")
+
+
+def describe_radar_file(sensor: Sensor, path: Path) -> list[Reason]:
+    """Return what the Parquet file of a radar channel lacks beyond `describe_point_file`: the
+    `x`, `y`, `z` columns every radar has, and a value on every detection."""
+    parquet = pq.ParquetFile(path)
+    failures = []
+    missing = [name for name in ("x", "y", "z") if name not in parquet.schema_arrow.names]
+    if missing:
+        failures.append(Reason(f"Sensor {sensor.channel}: no column {missing}"))
+    with_nulls = set()
+    for i in range(parquet.num_row_groups):
+        scan = parquet.read_row_group(i)
+        with_nulls.update(name for name in scan.column_names if scan[name].null_count)
+    if with_nulls:
+        failures.append(Reason(f"Sensor {sensor.channel}: nulls in columns {sorted(with_nulls)}"))
+    return failures
 
 
 def describe_point_label_file(

@@ -5,6 +5,8 @@ import shutil
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from t4_devkit.common.io import load_pointcloud
@@ -172,6 +174,47 @@ def test_radar_scan_without_detections(tmp_path: Path) -> None:
     assert pointcloud_color(RadarPointCloud.from_file(file, frame_index=0)).shape == (0, 4)
     with pytest.raises(FileExistsError):
         writer.write_radar(CHANNEL, [_scan(1)], ARS548_FIELDS)
+
+
+def test_radar_model_with_other_fields(tmp_path: Path) -> None:
+    """A radar model declares its own fields: the file is read whatever their number. It needs
+    x, y, z and a value on every detection (REF205); a null is read as NaN, not dropped."""
+    dataset = _with_radar(tmp_path)
+    root = dataset / "1"
+    fields = [("x", "float32"), ("y", "float32"), ("z", "float32"), ("velocity", "float32")]
+    sensor_path = root / "annotation" / "sensor.json"
+    sensors = json.loads(sensor_path.read_text())
+    sensors[-1]["radar"]["fields"] = [{"name": name, "dtype": dtype} for name, dtype in fields]
+    sensor_path.write_text(json.dumps(sensors))
+
+    schema = pa.schema([(name, pa.from_numpy_dtype(dtype)) for name, dtype in fields])
+    scans = [{name: [1.0] * count for name, _ in fields} for count in (4, 6)]
+    with pq.ParquetWriter(root / RADAR_FILE, schema) as writer:
+        for scan in scans:
+            writer.write_table(pa.table(scan, schema=schema))
+    assert "REF205" not in _failed(dataset)
+    cloud = RadarPointCloud.from_file((root / RADAR_FILE).as_posix(), frame_index=1)
+    assert cloud.points.shape == (4, 6)
+    assert cloud.fields == ["x", "y", "z", "velocity"]
+
+    scans[0]["velocity"] = [None] * 4
+    with pq.ParquetWriter(root / RADAR_FILE, schema) as writer:
+        for scan in scans:
+            writer.write_table(pa.table(scan, schema=schema))
+    assert _failed(dataset)["REF205"] == [f"Sensor {CHANNEL}: nulls in columns ['velocity']"]
+    cloud = RadarPointCloud.from_file((root / RADAR_FILE).as_posix(), frame_index=0)
+    assert cloud.points.shape == (4, 4) and np.isnan(cloud.points[3]).all()
+
+
+def test_write_radar_refuses_incomplete_scans(tmp_path: Path) -> None:
+    shutil.copytree(SAMPLE_V1, tmp_path / "sample" / "0")
+    new = NewVersion(tmp_path / "sample" / "0", tmp_path / "sample" / "1", changes="test")
+    with pytest.raises(ValueError, match=r"needs the fields \['z'\]"):
+        new.writer.write_radar(CHANNEL, [], [("x", "float32"), ("y", "float32")])
+    scan = _scan(2)
+    scan["rcs"] = None
+    with pytest.raises(ValueError, match=r"scan 0 has no values for \['rcs'\]"):
+        new.writer.write_radar(CHANNEL, [scan], ARS548_FIELDS)
 
 
 def test_radar_file_rules(tmp_path: Path) -> None:
