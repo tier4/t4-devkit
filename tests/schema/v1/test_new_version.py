@@ -40,6 +40,31 @@ def test_new_version(tmp_path: Path) -> None:
     assert not [report.id for report in reports if report.is_failed()]
 
 
+def test_new_version_replaces_a_linked_file(tmp_path: Path) -> None:
+    """A file copied over a linked one is a new file: the source version keeps its content."""
+    source_root = _source(tmp_path)
+    new = NewVersion(source_root, tmp_path / "sample" / "1", changes="test: asset replaced")
+    path = new.source.manifest.assets[0].path
+    before = (source_root / path).read_bytes()
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(b"replaced")
+    new.writer.copy(replacement, path)
+
+    assert (tmp_path / "sample" / "1" / path).read_bytes() == b"replaced"
+    assert (source_root / path).read_bytes() == before
+
+
+def test_new_version_takes_the_writer_schema_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new version has the `schema_version` the writer writes, not the source's."""
+    source_root = _source(tmp_path)
+    new = NewVersion(source_root, tmp_path / "sample" / "1", changes="test")
+    assert "schema_version" not in new.manifest_info()
+    monkeypatch.setattr("t4_devkit.schema.v1.writer.SCHEMA_VERSION", "1.0.1")
+    assert new.save().schema_version == "1.0.1"
+
+
 def test_new_version_copied_with_given_version(tmp_path: Path) -> None:
     """`link=False` copies the files, the version can be given, and the history accumulates."""
     source_root = _source(tmp_path)
