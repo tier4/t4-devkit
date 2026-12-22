@@ -295,23 +295,21 @@ class RadarPointCloud(PointCloud):
 
     @points.validator
     def _check_dims(self, attribute, value) -> None:
-        if value.shape[0] < self.num_dims():
-            raise ValueError(
-                f"Expected at least {self.num_dims()} rows (x, y, z), but got {value.shape[0]}"
-            )
+        if value.shape[0] < 3:
+            raise ValueError(f"Expected at least 3 rows (x, y, z), but got {value.shape[0]}")
 
     @fields.validator
     def _check_fields(self, attribute, value) -> None:
         if value and len(value) != self.points.shape[0]:
             raise ValueError(f"{len(value)} field names for {self.points.shape[0]} rows")
 
-    @staticmethod
-    def num_dims() -> int:
-        """Return the number of rows every radar scan has: x, y, z.
+    def num_dims(self) -> int:
+        """Return the number of rows of this scan: one per field of its radar model.
 
-        A scan has more rows than this, one per field of its radar model (see `fields`).
+        Unlike the other point clouds, the number is not fixed by the class, so this is called
+        on an instance.
         """
-        return 3
+        return self.points.shape[0]
 
     @classmethod
     def from_file(cls, filepath: str, frame_index: int) -> Self:

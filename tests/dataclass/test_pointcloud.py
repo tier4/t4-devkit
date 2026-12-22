@@ -101,8 +101,7 @@ def test_radar_pointcloud_num_dims() -> None:
         RadarPointCloud(points=np.zeros((4, 2)), fields=["x", "y", "z"])
     pointcloud = RadarPointCloud(points=np.zeros((5, 2)))
 
-    assert pointcloud.num_dims() == 3
-    assert pointcloud.points.shape == (5, 2)
+    assert pointcloud.num_dims() == 5
     assert pointcloud.num_points() == 2
 
 
