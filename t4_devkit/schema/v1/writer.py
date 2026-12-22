@@ -254,15 +254,23 @@ class DatasetWriter:
     def copy(self, source: PathLike, path: str) -> None:
         """Copy a file or folder as it is, e.g. the map, `input_bag/` or sensor data.
 
+        A file that already exists at the destination is replaced by a new file. It is never
+        written into, because in a new version it may be a hard link to the previous version's
+        file.
+
         Args:
             source (PathLike): File or folder to copy.
             path (str): Destination relative to the dataset root.
+
+        Raises:
+            FileExistsError: If `source` is a folder and the destination exists.
         """
         destination = self.output_root / path
         destination.parent.mkdir(parents=True, exist_ok=True)
         if Path(source).is_dir():
             shutil.copytree(source, destination)
         else:
+            destination.unlink(missing_ok=True)
             shutil.copy2(source, destination)
 
     def save(
