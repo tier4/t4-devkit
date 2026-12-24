@@ -123,9 +123,4 @@ POINTS 112
 DATA binary
 ```
 
-```python
-from t4_devkit.dataclass import RadarPointCloud
-
-def load_radar_point_cloud(file_path) -> RadarPointCloud:
-    return RadarPointCloud.from_file(file_path)
-```
+t4-devkit does not read these files. `RadarPointCloud` reads the radar channels of T4Dataset 1.0, see [Radar](v1/data.md#radar).

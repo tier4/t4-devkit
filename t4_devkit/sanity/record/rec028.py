@@ -24,7 +24,7 @@ class REC028(RecordsChecker):
     severity = Severity.ERROR
     description = (
         "Labels sit on key frames: a 'SampleAnnotation' on a 'Sample' with 'has_key_frame', an "
-        "'ObjectAnn' or 'Keypoint' on a 'SampleData' with 'is_key_frame'."
+        "'ObjectAnn', 'Keypoint' or 'LidarSeg' on a 'SampleData' with 'is_key_frame'."
     )
     tables = (
         SchemaName.SAMPLE,
@@ -32,6 +32,7 @@ class REC028(RecordsChecker):
         SchemaName.SAMPLE_ANNOTATION,
         SchemaName.OBJECT_ANN,
         SchemaName.KEYPOINT,
+        SchemaName.LIDARSEG,
     )
 
     def check(self, context: SanityContext) -> list[Reason] | None:
@@ -50,7 +51,7 @@ class REC028(RecordsChecker):
             for ann in context.load_records(SchemaName.SAMPLE_ANNOTATION).unwrap()
             if ann.sample_token not in key_samples
         ]
-        for table in (SchemaName.OBJECT_ANN, SchemaName.KEYPOINT):
+        for table in (SchemaName.OBJECT_ANN, SchemaName.KEYPOINT, SchemaName.LIDARSEG):
             failures += [
                 Reason(f"{record_name(table)} {ann.token}: not on a key frame")
                 for ann in context.load_records(table).unwrap()

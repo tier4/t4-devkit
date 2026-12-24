@@ -4,13 +4,19 @@ import importlib.metadata
 import json
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np
 import pypcd4
 from PIL import Image
 
-from t4_devkit.common.io import file_sha256, save_pointcloud, save_video
+from t4_devkit.common.io import (
+    file_sha256,
+    frame_point_labels_name,
+    save_point_labels,
+    save_pointcloud,
+    save_video,
+)
 from t4_devkit.common.serialize import serialize_dataclass, serialize_dataclasses
 
 from .manifest import MANIFEST_FILENAME, SCHEMA_VERSION, Capabilities, Manifest
@@ -30,8 +36,10 @@ class DatasetWriter:
 
     A channel is stored as one file (`write_lidar`: Parquet, `write_camera`: AV1 video), the
     default, or as one file per frame (`write_lidar_frame`: BIN or PCD, `write_image`: JPEG or
-    PNG), the opt-in for workflows that read files directly. Point labels need Parquet. `copy`
-    keeps a file or folder as it is.
+    PNG), the opt-in for workflows that read files directly. Point labels are files of their
+    own under `annotation/lidarseg/` (`write_point_labels`, or `write_frame_point_labels` for a
+    channel stored per frame); the caller writes the `lidarseg` record of each labeled frame.
+    `copy` keeps a file or folder as it is.
 
     Examples:
         >>> writer = DatasetWriter("out/<DATASET_ID>/<DATASET_VERSION>")
@@ -77,6 +85,112 @@ class DatasetWriter:
         path = self._data_path(channel, "parquet")
         frame_count = save_pointcloud(self.output_root / path, frames, fields, **kwargs)
         return path, frame_count
+
+    def write_radar(
+        self,
+        channel: str,
+        frames: Iterable[Mapping[str, np.ndarray]],
+        fields: Sequence[tuple[str, str]],
+        **kwargs: Any,
+    ) -> tuple[str, int]:
+        """Write the scans of a radar channel to `data/<CHANNEL>/<CHANNEL>.parquet`.
+
+        Args:
+            channel (str): Channel name.
+            frames (Iterable[Mapping[str, np.ndarray]]): Detection fields per scan.
+            fields (Sequence[tuple[str, str]]): (name, dtype) of each column.
+            **kwargs: Options of `save_pointcloud`.
+
+        Returns:
+            The path relative to the dataset root and the number of scans.
+
+        Raises:
+            FileExistsError: If the channel's file is already written.
+            ValueError: If `fields` lacks `x`, `y` or `z`, or a scan lacks a field.
+        """
+        names = [name for name, _ in fields]
+        missing = [name for name in ("x", "y", "z") if name not in names]
+        if missing:
+            raise ValueError(f"{channel}: a radar channel needs the fields {missing}")
+        return self.write_lidar(
+            channel, self._complete_scans(channel, frames, names), fields, **kwargs
+        )
+
+    def _complete_scans(
+        self, channel: str, frames: Iterable[Mapping[str, np.ndarray]], names: Sequence[str]
+    ) -> Iterator[Mapping[str, np.ndarray]]:
+        """Yields the scans of a radar channel, refusing one that lacks a field.
+
+        A radar column has no nulls, unlike a LiDAR column.
+        """
+        for index, frame in enumerate(frames):
+            missing = [name for name in names if frame.get(name) is None]
+            if missing:
+                raise ValueError(f"{channel}: scan {index} has no values for {missing}")
+            yield frame
+
+    def write_point_labels(
+        self,
+        channel: str,
+        frames: Iterable[Mapping[str, np.ndarray] | int],
+        **kwargs: Any,
+    ) -> tuple[str, int]:
+        """Write the point labels of a LiDAR channel to `annotation/lidarseg/<CHANNEL>.parquet`,
+        the `filename` of the `lidarseg` record of each labeled frame.
+
+        The file is matched with the channel's point file by position: give every frame of
+        the channel, in order, with one value per point in point order. A file already there
+        is replaced by a new one: in a new version it is a link to the previous version's,
+        which stays as it was.
+
+        Args:
+            channel (str): Channel name.
+            frames (Iterable[Mapping[str, np.ndarray] | int]): Per frame, the arrays `label`
+                and `instance` (all -1 if left out), or the number of points of a frame
+                without labels.
+            **kwargs: Options of `save_point_labels`.
+
+        Returns:
+            The path relative to the dataset root and the number of frames.
+        """
+        path = f"annotation/lidarseg/{channel}.parquet"
+        (self.output_root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.output_root / path).unlink(missing_ok=True)
+        frame_count = save_point_labels(self.output_root / path, frames, **kwargs)
+        return path, frame_count
+
+    def write_frame_point_labels(self, channel: str, filename: str, label: np.ndarray) -> str:
+        """Write the point labels of one frame of a LiDAR channel stored per frame, to
+        `annotation/lidarseg/<CHANNEL>/<NAME>.bin`, `<NAME>` being the name of the frame's
+        point file up to its first dot. It is the `filename` of the frame's `lidarseg` record.
+
+        Args:
+            channel (str): Channel name.
+            filename (str): Path of the frame's point file, `sample_data.filename`.
+            label (np.ndarray): `category.index` of each point, in point order.
+
+        Returns:
+            The path of the file relative to the dataset root.
+        """
+        path = f"annotation/lidarseg/{channel}/{frame_point_labels_name(filename)}"
+        filepath = self.output_root / path
+        filepath.parent.mkdir(parents=True, exist_ok=True)
+        filepath.unlink(missing_ok=True)
+        np.asarray(label, dtype=np.uint8).tofile(filepath)
+        return path
+
+    def remove_point_labels(self, channel: str) -> None:
+        """Remove the point labels of a LiDAR channel: its point label file, or its folder of
+        per-frame label files. The caller removes the `lidarseg` records of its frames.
+
+        In a new version the files are links to the previous version's, which stay as they
+        were.
+
+        Args:
+            channel (str): Channel name.
+        """
+        (self.output_root / f"annotation/lidarseg/{channel}.parquet").unlink(missing_ok=True)
+        shutil.rmtree(self.output_root / f"annotation/lidarseg/{channel}", ignore_errors=True)
 
     def write_camera(
         self,
@@ -210,7 +324,8 @@ class DatasetWriter:
         """Write the tables and `manifest.json`.
 
         Every required table is written, and every optional table with records. The manifest
-        lists them and every file under `data/`, `map/` and `input_bag/` with its hash and size.
+        lists them and every file under `data/`, `map/`, `input_bag/` and `annotation/lidarseg/`
+        with its hash and size.
         Its `schema_version` is the one this t4-devkit writes and its `capabilities` are computed
         from the tables, unless given; t4-devkit is added to its `generators`.
 

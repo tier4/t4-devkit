@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from t4_devkit.schema import SchemaName
 
-from ..checker import RuleID, RuleName, Severity
+from ..checker import RuleID, RuleName, SchemaVersion, Severity
 from ..registry import CHECKERS
 from .base import RecordReferenceChecker
 
@@ -14,8 +14,9 @@ class REF012(RecordReferenceChecker):
     """A checker of REF012."""
 
     id = RuleID("REF012")
-    name = RuleName("lidarset-to-sample-data")
+    name = RuleName("lidarseg-to-sample-data")
     severity = Severity.ERROR
+    versions = (SchemaVersion.V0, SchemaVersion.V1)
     description = "'LidarSeg.sample_data_token' refers to 'SampleData' record."
     source = SchemaName.LIDARSEG
     target = SchemaName.SAMPLE_DATA

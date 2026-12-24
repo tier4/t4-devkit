@@ -20,7 +20,8 @@ def test_rules_by_version() -> None:
 
     v1_reports = {report.id for report in sanity_check(SAMPLE_V1.as_posix()).reports}
     assert "STR006" not in v1_reports and "FMT001" not in v1_reports
-    assert {"STR001", "TIV001", "STR010", "FMT020", "FMT040"} <= v1_reports
+    assert {"STR001", "TIV001", "STR010", "FMT020", "FMT041"} <= v1_reports
+    assert {"REF012", "REF203", "REF208"} <= v1_reports  # the `lidarseg` rules
 
 
 def test_v1_sample_passes(tmp_path: Path) -> None:
@@ -63,6 +64,17 @@ def test_str013_unlisted_file(tmp_path: Path) -> None:
     (sample.root / "data" / "extra.txt").write_text("not listed")
     report = sample.reports()["STR013"]
     assert not report.is_passed(strict=True) and "data/extra.txt" in report.reasons[0]
+
+
+def test_str013_unlisted_label_file(tmp_path: Path) -> None:
+    """A label file is under two listed folders (`annotation/lidarseg` in `annotation`), and
+    is reported once."""
+    sample = SampleCopy(tmp_path)
+    path = "annotation/lidarseg/LIDAR_TOP.parquet"
+    sample.edit("manifest", lambda m: dict(m, assets=[a for a in m["assets"] if a["path"] != path]))
+    report = sample.reports()["STR013"]
+    assert [reason for reason in report.reasons if path in reason] == report.reasons
+    assert len(report.reasons) == 1
 
 
 def test_str014_required_table(tmp_path: Path) -> None:

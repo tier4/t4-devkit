@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from t4_devkit.schema import SchemaName
 
-from ..checker import RuleID, RuleName, Severity
+from ..checker import RuleID, RuleName, SchemaVersion, Severity
 from ..registry import CHECKERS
 from ..result import Reason
 from ..safety import load_json_safe
@@ -24,6 +24,7 @@ class REF203(FileReferenceChecker):
     id = RuleID("REF203")
     name = RuleName("lidarseg-filename-presence")
     severity = Severity.ERROR
+    versions = (SchemaVersion.V0, SchemaVersion.V1)
     description = "'LidarSeg.filename' exists."
     schema = SchemaName.LIDARSEG
 
@@ -31,8 +32,10 @@ class REF203(FileReferenceChecker):
         filepath = context.to_schema_file(self.schema).unwrap()
         records = load_json_safe(filepath).unwrap()
         data_root = context.data_root.unwrap()
+        # each file once: in 1.0 the records of a channel name the same file
+        filenames = dict.fromkeys(record["filename"] for record in records)
         return [
-            Reason(f"File not found: {record['filename']}")
-            for record in records
-            if not data_root.joinpath(record["filename"]).exists()
+            Reason(f"File not found: {filename}")
+            for filename in filenames
+            if not data_root.joinpath(filename).exists()
         ] or None

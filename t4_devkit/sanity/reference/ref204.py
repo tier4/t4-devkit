@@ -25,7 +25,7 @@ class REF204(RecordsChecker):
     severity = Severity.ERROR
     description = (
         "For a channel stored in one file, 'SampleData.filename' is its sensor's "
-        "'camera.video.path' / 'lidar.container.path'."
+        "'camera.video.path' / 'lidar.container.path' / 'radar.container.path'."
     )
     tables = (
         SchemaName.SENSOR,

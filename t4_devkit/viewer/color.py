@@ -59,6 +59,8 @@ def _normalize_color(values: ArrayLike, cmap: str | None = None, alpha: float = 
         Color map in the shape of (N,).
     """
     color_map = matplotlib.colormaps["turbo_r"] if cmap is None else matplotlib.colormaps[cmap]
+    if np.size(values) == 0:  # e.g. a radar scan without detections
+        return np.empty((0, 4))
     v_min = np.min(values)
     v_max = np.max(values)
     norm = matplotlib.colors.Normalize(v_min, v_max)
