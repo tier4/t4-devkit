@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from t4_devkit.common.io import load_image, load_pointcloud
+from t4_devkit.common.io import (
+    frame_point_labels_name,
+    load_image,
+    load_point_labels,
+    load_pointcloud,
+)
 from t4_devkit.sanity import sanity_check
 from t4_devkit.schema.v1 import SchemaName, V0Migrator
 from tests.helpers import SAMPLE_V0, SampleCopy
@@ -98,10 +104,11 @@ def _add_unpainted(data_root: Path) -> None:
 
 
 def test_migrate_lidar_labels(tmp_path: Path) -> None:
-    """Integer fields get 1.0 dtypes, an unrecorded ring is dropped, lidarseg gives label columns."""
+    """Integer fields get 1.0 dtypes, an unrecorded ring is dropped, lidarseg is the label file."""
     data_root = _semseg_copy(tmp_path)
     with pytest.raises(ValueError, match="unpainted"):
         _migrate_lidar(data_root, tmp_path / "rejected")
+    assert not (tmp_path / "rejected" / "data").exists()  # refused before writing the points
 
     _add_unpainted(data_root)
     migrator = _migrate_lidar(data_root, tmp_path / "sample")
@@ -112,15 +119,17 @@ def test_migrate_lidar_labels(tmp_path: Path) -> None:
         ("y", "float32"),
         ("z", "float32"),
         ("intensity", "uint8"),
-        ("label", "uint8"),
-        ("instance", "int16"),
     ]
     assert "'channel' dropped" in migrator.notes[0]
-    path = tmp_path / "sample" / lidar.lidar.container.path
-    labeled = load_pointcloud(path, frame_index=0)
+    (lidarseg,) = migrator.tables(SchemaName.LIDARSEG)
+    assert lidarseg.token == "seg0" and lidarseg.annotation_type == "manual"
+    assert lidarseg.sample_data_token == migrator.channel_frames(lidar)[0].token
+    assert lidarseg.filename == "annotation/lidarseg/LIDAR_TOP.parquet"
+    path = tmp_path / "sample" / lidarseg.filename
+    labeled = load_point_labels(path, frame_index=0)
     assert labeled["label"].tolist() == [0, 1, 2, 3, 4, 0, 1, 2]
     assert labeled["instance"].tolist() == [-1] * 8
-    assert "label" not in load_pointcloud(path, frame_index=1)
+    assert load_point_labels(path, frame_index=1) is None
 
 
 def test_migrate_camera(tmp_path: Path) -> None:
@@ -160,6 +169,90 @@ def test_copy_images(tmp_path: Path) -> None:
         assert (tmp_path / "sample" / frame.filename).read_bytes() == (
             SAMPLE_V0 / frame.filename
         ).read_bytes()
+
+
+def test_copy_pointclouds(tmp_path: Path) -> None:
+    """Kept point files are copied with their paths; the sensor and its records keep the 0.x
+    layout, and the dataset passes the 1.0 rules."""
+    output_root = tmp_path / "t4dataset" / "1"
+    migrator = V0Migrator(SAMPLE_V0, output_root)
+    migrator.migrate("t4dataset", 1, keep_pointclouds=True, keep_images=True)
+
+    (lidar,) = migrator.lidars()
+    assert (lidar.lidar.container.format.value, lidar.lidar.container.path) == ("bin", None)
+    for frame in migrator.channel_frames(lidar):
+        assert (frame.frame_index, frame.fileformat.value) == (None, "pcd.bin")
+        assert (output_root / frame.filename).read_bytes() == (
+            SAMPLE_V0 / frame.filename
+        ).read_bytes()
+    reports = sanity_check(output_root.parent.as_posix(), revision="1").reports
+    assert not [report.id for report in reports if report.is_failed()]
+
+
+def test_copy_pointclouds_keeps_label_files(tmp_path: Path) -> None:
+    """A lidarseg channel that keeps its point files keeps one label file per labeled frame."""
+    data_root = _semseg_copy(tmp_path)
+    _add_unpainted(data_root)
+    output_root = tmp_path / "sample" / "1"
+    migrator = V0Migrator(data_root, output_root)
+    manifest = migrator.migrate("sample", 1, keep_pointclouds=True, keep_images=True)
+
+    (lidar,) = migrator.lidars()
+    labeled = migrator.channel_frames(lidar)[0]
+    (lidarseg,) = migrator.tables(SchemaName.LIDARSEG)
+    assert lidarseg.sample_data_token == labeled.token
+    name = frame_point_labels_name(labeled.filename)
+    assert lidarseg.filename == f"annotation/lidarseg/LIDAR_TOP/{name}"
+    labels = load_point_labels(output_root / lidarseg.filename)
+    assert labels["label"].tolist() == [0, 1, 2, 3, 4, 0, 1, 2]
+    assert labels["instance"].tolist() == [-1] * 8
+    assert "segmentation3d" in [task.value for task in manifest.capabilities.tasks]
+    reports = sanity_check(output_root.parent.as_posix(), revision="1").reports
+    assert not [report.id for report in reports if report.is_failed()]
+
+    # a label file with another number of labels than its frame has points, with a label that
+    # no category has, and a label file of no frame
+    label_file = output_root / lidarseg.filename
+    label_file.write_bytes(bytes([200] * 7))
+    label_file.with_name("stray.bin").write_bytes(bytes(8))
+    reports = {r.id: r for r in sanity_check(output_root.parent.as_posix(), revision="1").reports}
+    assert "LIDAR_TOP/stray.bin is the point labels of no LidarSeg" in reports["REF208"].reasons[0]
+    assert "7 labels for 8 points" in reports["REF208"].reasons[1]
+    assert "'label' values [200]" in reports["REF306"].reasons[0]
+
+    # the label file gone: reported once, and the rules reading labels skip it
+    shutil.rmtree(label_file.parent)
+    reports = {r.id: r for r in sanity_check(output_root.parent.as_posix(), revision="1").reports}
+    assert "File not found" in reports["REF203"].reasons[0]
+    for rule in ("REF208", "REC029", "REF306"):
+        assert reports[rule].is_passed(strict=True), rule
+
+
+def test_migrate_drops_labels_of_unknown_frames(tmp_path: Path) -> None:
+    """A 0.x lidarseg record of no LiDAR frame is not kept, with a note."""
+    data_root = _semseg_copy(tmp_path)
+    _add_unpainted(data_root)
+    path = data_root / "annotation/lidarseg.json"
+    stray = {"token": "seg1", "filename": "annotation/lidarseg/x.bin", "sample_data_token": "x"}
+    path.write_text(json.dumps(json.loads(path.read_text()) + [stray]))
+    migrator = V0Migrator(data_root, tmp_path / "sample" / "1")
+    migrator.migrate("sample", 1, keep_images=True)
+
+    assert [record.token for record in migrator.tables(SchemaName.LIDARSEG)] == ["seg0"]
+    assert any(note.startswith("1 lidarseg records dropped") for note in migrator.notes)
+    reports = sanity_check((tmp_path / "sample").as_posix(), revision="1").reports
+    assert not [report.id for report in reports if report.is_failed()]
+
+
+def test_copy_pointclouds_label_count(tmp_path: Path) -> None:
+    """A 0.x label file with another number of labels than its frame has points is refused."""
+    data_root = _semseg_copy(tmp_path)
+    _add_unpainted(data_root)
+    (label_file,) = (data_root / "lidarseg" / "annotation").iterdir()
+    label_file.write_bytes(bytes(5))
+    migrator = V0Migrator(data_root, tmp_path / "sample" / "1")
+    with pytest.raises(ValueError, match="5 labels for 8 points"):
+        migrator.migrate("sample", 1, keep_pointclouds=True, keep_images=True)
 
 
 def test_relink_half_linked_frame(tmp_path: Path) -> None:
@@ -342,12 +435,14 @@ def test_migrate_lidar_given_frames(tmp_path: Path) -> None:
     ]
     migrator.migrate_lidar(lidar, frames, [("x", "float32"), ("return_type", "uint8")])
     assert migrator.migrated == {"LIDAR_TOP"}
-    assert [f.name for f in lidar.lidar.fields] == ["x", "return_type", "label", "instance"]
+    assert [f.name for f in lidar.lidar.fields] == ["x", "return_type"]
     for i, frame in enumerate(_lidar_frames(migrator)):
         points = load_pointcloud(tmp_path / "sample" / frame.filename, frame_index=i)
         assert np.array_equal(points["x"], np.arange(8) + i) and frame.num_points == 8
     assert np.array_equal(
-        load_pointcloud(tmp_path / "sample" / lidar.lidar.container.path, frame_index=0)["label"],
+        load_point_labels(
+            tmp_path / "sample" / "annotation/lidarseg/LIDAR_TOP.parquet", frame_index=0
+        )["label"],
         [0, 1, 2, 3, 4, 0, 1, 2],
     )
     migrator.migrate("sample", 1)  # does not write the channel again

@@ -12,7 +12,7 @@ from t4_devkit.common.io import load_image, load_json, load_pointcloud
 
 from .loader import load_dataset
 from .name import SchemaName
-from .sensor import LidarContainer, LidarField
+from .sensor import PointCloudContainer, PointCloudField
 from .writer import DatasetWriter
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ class V0Migrator:
         Or channel by channel:
 
         >>> for sensor in migrator.lidars():
-        ...     migrator.migrate_lidar(sensor)
+        ...     migrator.migrate_lidar(sensor)  # or copy_pointclouds(sensor) to keep the files
         >>> for sensor in migrator.cameras():
         ...     migrator.migrate_camera(sensor)  # or copy_images(sensor) to keep the files
 
@@ -65,9 +65,11 @@ class V0Migrator:
         self._sensor_indices = {
             sensor.channel: sensor.index for sensor in self.tables(SchemaName.SENSOR)
         }
+        # the `lidarseg` record of each labeled frame, its `filename` the 0.x label file
         self._labels = {
-            record["sample_data_token"]: record["filename"] for record in self._load_v0("lidarseg")
+            record.sample_data_token: record for record in self.tables(SchemaName.LIDARSEG)
         }
+        self._written_labels: set[str] = set()  # tokens of the `lidarseg` records rewritten
         self.migrated: set[str] = set()  # channels whose files are written; `migrate` skips them
 
     def lidars(self) -> list[Sensor]:
@@ -91,8 +93,9 @@ class V0Migrator:
         when given (one per frame of `channel_frames`, in that order, with the `fields` to
         write): each must then have as many points as the frame's 0.x file, so that the labels
         of the points still apply. `source_index` / `source_timestamp` come from the 0.x
-        `.info` files, and `label` / `instance` from 0.x lidarseg (`instance` is -1: 0.x labels
-        are semantic only; frames without labels are null).
+        `.info` files. 0.x lidarseg becomes the channel's point label file, which the
+        `lidarseg` records then name, with `instance` -1: 0.x labels are semantic only; frames
+        without labels are null.
 
         Args:
             sensor (Sensor): LiDAR sensor with frames.
@@ -118,10 +121,6 @@ class V0Migrator:
             fields = list(fields)
         if self._v0_frames[records[0].token].get("info_filename"):
             fields += [("source_index", "uint8"), ("source_timestamp", "int64")]
-        if any(record.token in self._labels for record in records):
-            self._check_unpainted()
-            self._index_instances()
-            fields += [("label", "uint8"), ("instance", "int16")]
 
         if frames is None:
             frames = (self._lidar_frame(record, source_fields, fields) for record in records)
@@ -130,29 +129,85 @@ class V0Migrator:
                 self._lidar_frame(record, source_fields, fields, points)
                 for record, points in zip(records, frames, strict=True)
             )
+        labeled = any(record.token in self._labels for record in records)
+        if labeled:  # before the point file is written, which takes the time
+            self._check_unpainted()
+            self._index_instances()
         path, frame_count = self.writer.write_lidar(sensor.channel, frames, fields)
 
-        sensor.lidar.container = LidarContainer(
+        sensor.lidar.container = PointCloudContainer(
             format="parquet", path=path, frame_count=frame_count, compression="zstd"
         )
-        sensor.lidar.fields = [LidarField(name=name, dtype=dtype) for name, dtype in fields]
+        sensor.lidar.fields = [PointCloudField(name=name, dtype=dtype) for name, dtype in fields]
         for frame_index, record in enumerate(records):
             record.filename = path
             record.frame_index = frame_index
             record.fileformat = "parquet"
+        if labeled:
+            label_path, _ = self.writer.write_point_labels(
+                sensor.channel, (self._frame_labels(record) for record in records)
+            )
+            for record in records:
+                if record.token in self._labels:
+                    self._labels[record.token].filename = label_path
+                    self._written_labels.add(self._labels[record.token].token)
 
         # Source LiDARs of a merged channel have no frames of their own: their points are in
         # this file, so they get its format and fields.
         with_frames = {lidar.token for lidar in self.lidars()}
         for source in self.tables(SchemaName.SENSOR):
             if source.channel in sensor.lidar.source_channels and source.token not in with_frames:
-                source.lidar.container = LidarContainer(
+                source.lidar.container = PointCloudContainer(
                     format="parquet",
                     path=None,
                     frame_count=source.lidar.container.frame_count,
                     compression="zstd",
                 )
                 source.lidar.fields = list(sensor.lidar.fields)
+        self.migrated.add(sensor.channel)
+
+    def copy_pointclouds(self, sensor: Sensor) -> None:
+        """Copy the point files of a LiDAR channel as they are, instead of writing one Parquet
+        file.
+
+        The records keep their per-frame `filename` and `fileformat`, the sensor its 0.x layout
+        (`container.format` "bin" or "pcd", `path` null, `fields` as loaded). What only Parquet
+        stores is not kept: the `.info` sources of a merged channel are left out with a note.
+        The 0.x lidarseg labels stay one file per labeled frame too, in the folder
+        `annotation/lidarseg/<CHANNEL>`; the `lidarseg` records name them.
+
+        Args:
+            sensor (Sensor): LiDAR sensor with frames.
+
+        Raises:
+            ValueError: If lidarseg is present but category 0 is not `unpainted`, or if a `.bin`
+                frame has not as many labels as points.
+        """
+        records = self.channel_frames(sensor)
+        self._relink(sensor, records)
+        labeled = [record for record in records if record.token in self._labels]
+        if labeled:  # before the point files are copied, which takes the time
+            self._check_unpainted()
+            self._index_instances()
+        for record in records:
+            self.writer.copy(osp.join(self.data_root, record.filename), record.filename)
+        point_size = np.dtype([(f.name, f.dtype) for f in sensor.lidar.fields]).itemsize
+        for record in labeled:
+            lidarseg = self._labels[record.token]
+            filename = lidarseg.filename
+            label = np.fromfile(osp.join(self.data_root, filename), dtype=np.uint8)
+            if record.filename.endswith(".bin"):  # a `.pcd` frame has its count in its header
+                num_points = osp.getsize(osp.join(self.data_root, record.filename)) // point_size
+                if len(label) != num_points:
+                    raise ValueError(f"{filename}: {len(label)} labels for {num_points} points")
+            lidarseg.filename = self.writer.write_frame_point_labels(
+                sensor.channel, record.filename, label
+            )
+            self._written_labels.add(lidarseg.token)
+        if any(self._v0_frames[record.token].get("info_filename") for record in records):
+            self.notes.append(
+                f"{sensor.channel}: .info sources not kept (per-frame files have no source columns)"
+            )
         self.migrated.add(sensor.channel)
 
     def cameras(self) -> list[Sensor]:
@@ -215,6 +270,7 @@ class V0Migrator:
         dataset_id: str,
         version: int,
         *,
+        keep_pointclouds: bool = False,
         keep_images: bool = False,
         manifest_fields: Mapping[str, Any] | None = None,
     ) -> Manifest:
@@ -228,6 +284,8 @@ class V0Migrator:
         Args:
             dataset_id (str): Dataset ID, as in the output folder.
             version (int): Dataset version, as in the output folder (given by Web.Auto).
+            keep_pointclouds (bool, optional): Copy LiDAR point files as they are instead of
+                writing one Parquet file per channel.
             keep_images (bool, optional): Copy camera images as they are instead of encoding
                 one video per channel.
             manifest_fields (Mapping[str, Any] | None, optional): Manifest fields that replace
@@ -237,7 +295,11 @@ class V0Migrator:
             The manifest written.
         """
         for sensor in self.lidars():
-            if sensor.channel not in self.migrated:
+            if sensor.channel in self.migrated:
+                continue
+            if keep_pointclouds:
+                self.copy_pointclouds(sensor)
+            else:
                 self.migrate_lidar(sensor)
         for sensor in self.cameras():
             if sensor.channel in self.migrated:
@@ -246,6 +308,7 @@ class V0Migrator:
                 self.copy_images(sensor)
             else:
                 self.migrate_camera(sensor)
+        self._drop_unwritten_labels()
         for directory in ("map", "input_bag"):
             if osp.isdir(osp.join(self.data_root, directory)):
                 self.writer.copy(osp.join(self.data_root, directory), directory)
@@ -301,6 +364,7 @@ class V0Migrator:
             "is_synthetic": False,
             "is_discontinuous": None,
             "migrated_from_schema_version": "0.x",
+            "history": None,
         }
 
     def channel_frames(self, sensor: Sensor) -> list[SampleData]:
@@ -427,7 +491,7 @@ class V0Migrator:
         source_fields: list[tuple[str, str]],
         fields: list[tuple[str, str]],
         points: Mapping[str, np.ndarray] | None = None,
-    ) -> dict[str, np.ndarray | None]:
+    ) -> dict[str, np.ndarray]:
         """Return one frame in the 1.0 layout, and set its `num_points`: the points of its 0.x
         file, or `points` given, as many as the file has.
         """
@@ -446,17 +510,17 @@ class V0Migrator:
         info_filename = self._v0_frames[record.token].get("info_filename")
         if info_filename:
             frame |= self._sources(load_json(osp.join(self.data_root, info_filename)), num_points)
-        if ("label", "uint8") in fields:
-            labels = self._labels.get(record.token)
-            if labels is None:
-                frame["label"] = frame["instance"] = None
-            else:
-                label = np.fromfile(osp.join(self.data_root, labels), dtype=np.uint8)
-                if len(label) != num_points:
-                    raise ValueError(f"{labels}: {len(label)} labels for {num_points} points")
-                frame["label"] = label
-                frame["instance"] = np.full(num_points, -1, dtype=np.int16)
         return frame
+
+    def _frame_labels(self, record: SampleData) -> dict[str, np.ndarray] | int:
+        """Return the 0.x labels of a frame, or its number of points if it has none."""
+        if record.token not in self._labels:
+            return record.num_points
+        filename = self._labels[record.token].filename
+        label = np.fromfile(osp.join(self.data_root, filename), dtype=np.uint8)
+        if len(label) != record.num_points:
+            raise ValueError(f"{filename}: {len(label)} labels for {record.num_points} points")
+        return {"label": label}
 
     def _sources(self, info: dict, num_points: int) -> dict[str, np.ndarray]:
         """Return `source_index` (the source's `sensor.index`) and `source_timestamp` (µs)."""
@@ -480,6 +544,18 @@ class V0Migrator:
         if filepath.endswith(".pcd"):
             return load_pointcloud(filepath)
         return load_pointcloud(filepath, fields=source_fields)
+
+    def _drop_unwritten_labels(self) -> None:
+        """Drop the `lidarseg` records whose labels were not written: those of no frame of a
+        migrated LiDAR channel, and all but the last record of a frame that has several."""
+        records = self.tables(SchemaName.LIDARSEG)
+        written = [record for record in records if record.token in self._written_labels]
+        if len(written) != len(records):
+            self.notes.append(
+                f"{len(records) - len(written)} lidarseg records dropped: of no LiDAR frame, "
+                "or of a frame that has another one"
+            )
+            records[:] = written
 
     def _index_instances(self) -> None:
         """Give instances without `index` one from 0, as point labels require.

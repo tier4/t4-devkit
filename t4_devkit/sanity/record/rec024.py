@@ -41,6 +41,7 @@ class REC024(RecordsChecker):
         SchemaName.OBJECT_ANN,
         SchemaName.CATEGORY,
         SchemaName.KEYPOINT,
+        SchemaName.LIDARSEG,
         SchemaName.INSTANCE,
     )
 

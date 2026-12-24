@@ -63,6 +63,7 @@ Loading T4 tables...
 106 instance
 2390 sample_annotation
 1326 object_ann
+0 lidarseg
 0 keypoint
 0 traffic_light
 0 route

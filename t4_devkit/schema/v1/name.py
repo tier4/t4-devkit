@@ -28,6 +28,7 @@ class SchemaName(str, Enum):
     INSTANCE = "instance"  # optional
     SAMPLE_ANNOTATION = "sample_annotation"  # optional
     OBJECT_ANN = "object_ann"  # optional
+    LIDARSEG = "lidarseg"  # optional
     KEYPOINT = "keypoint"  # optional
     TRAFFIC_LIGHT = "traffic_light"  # optional
     ROUTE = "route"  # optional

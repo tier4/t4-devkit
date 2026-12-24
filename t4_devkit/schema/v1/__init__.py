@@ -5,6 +5,7 @@ from .category import *  # noqa
 from .ego_pose import *  # noqa
 from .instance import *  # noqa
 from .keypoint import *  # noqa
+from .lidarseg import *  # noqa
 from .loader import *  # noqa
 from .log import *  # noqa
 from .manifest import *  # noqa
@@ -22,6 +23,7 @@ from .sensor import *  # noqa
 from .traffic_light import *  # noqa
 from .vehicle import *  # noqa
 from .vehicle_state import *  # noqa
+from .version import *  # noqa
 from .visibility import *  # noqa
 from .writer import *  # noqa
 from .convert_v0 import *  # noqa
