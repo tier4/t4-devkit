@@ -14,6 +14,7 @@
       "detection3d",
       "detection2d",
       "segmentation2d",
+      "segmentation3d",
       "keypoint",
       "traffic_light",
       "planning"
@@ -73,7 +74,7 @@
     },
     "category": {
       "path": "annotation/category.json",
-      "sha256": "aa251dcf936e13aad1aff82eda3fc400b3b3616ad88134564bed56fac6cb3320"
+      "sha256": "9f9cff59ebc553835ba69a8d9dcafc5105f25101ba7f6cd4277bbe107bc3ece4"
     },
     "attribute": {
       "path": "annotation/attribute.json",
@@ -85,7 +86,7 @@
     },
     "instance": {
       "path": "annotation/instance.json",
-      "sha256": "c70b532929453d1f759eaa41a666e4145efb7d97a41f7cc3758dae3668f20fa3"
+      "sha256": "aff513e7e5268e16ee5564d852631064fe5cb4886d85ef6e6662eeb4b001a94e"
     },
     "sample_annotation": {
       "path": "annotation/sample_annotation.json",
@@ -94,6 +95,10 @@
     "object_ann": {
       "path": "annotation/object_ann.json",
       "sha256": "5434655b3ce0246de3418e79760c97b428ed5ad2c89964abcc67e9a52ec2873b"
+    },
+    "lidarseg": {
+      "path": "annotation/lidarseg.json",
+      "sha256": "c2fa1922edb0a7bce8f8e1dae80caffeb29c22ca9c2c61288416590a4ebf8cce"
     },
     "keypoint": {
       "path": "annotation/keypoint.json",
@@ -117,6 +122,11 @@
     }
   },
   "assets": [
+    {
+      "path": "annotation/lidarseg/LIDAR_TOP.parquet",
+      "sha256": "11fab62117acc515d0873b095aa23fe04b90dec7fda208b6ab5fbacf7aa861cc",
+      "bytes": 1195
+    },
     {
       "path": "data/CAM_FRONT/CAM_FRONT.mp4",
       "sha256": "2c98ef16ed7269de658b46d5ece3698a9ba3f76449c6487e1c737c1e7fd00a93",
@@ -152,5 +162,6 @@
   "is_synthetic": true,
   "is_discontinuous": null,
   "migrated_from_schema_version": null,
-  "migration_notes": null
+  "migration_notes": null,
+  "history": null
 }

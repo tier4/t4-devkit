@@ -30,6 +30,7 @@ class REC017(RecordsChecker):
         SchemaName.SAMPLE_ANNOTATION,
         SchemaName.OBJECT_ANN,
         SchemaName.KEYPOINT,
+        SchemaName.LIDARSEG,
         SchemaName.TRAFFIC_LIGHT,
         SchemaName.SCENARIO,
         SchemaName.CAPTION,
@@ -44,7 +45,7 @@ class REC017(RecordsChecker):
                 if label.provenance is None:
                     failures.append(Reason(f"{record_name(table)} {label.token}: no 'provenance'"))
                 scored = label.annotation_type in (AnnotationType.AUTO, AnnotationType.PSEUDO)
-                # `traffic_light` has no record-level confidence
+                # `traffic_light` and `lidarseg` have no record-level confidence
                 if scored and hasattr(label, "confidence") and label.confidence is None:
                     failures.append(Reason(f"{record_name(table)} {label.token}: no 'confidence'"))
         return failures or None

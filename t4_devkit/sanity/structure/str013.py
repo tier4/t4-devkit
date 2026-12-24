@@ -30,13 +30,11 @@ class STR013(ManifestChecker):
     def check(self, context: SanityContext) -> list[Reason] | None:
         data_root = context.data_root.unwrap()
         listed = set(context.manifest.unwrap().listed_paths())
-        return [
-            Reason(f"File not listed: {path}")
+        # a set: the point label files are under 'annotation/' and an asset folder of their own
+        paths = {
+            filepath.relative_to(data_root).as_posix()
             for directory in ("annotation", *Manifest.ASSET_DIRS)
-            for path in sorted(
-                filepath.relative_to(data_root).as_posix()
-                for filepath in data_root.joinpath(directory).rglob("*")
-                if filepath.is_file()
-            )
-            if path not in listed
-        ] or None
+            for filepath in data_root.joinpath(directory).rglob("*")
+            if filepath.is_file()
+        }
+        return [Reason(f"File not listed: {path}") for path in sorted(paths - listed)] or None

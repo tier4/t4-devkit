@@ -30,6 +30,7 @@ if TYPE_CHECKING:
         EgoPose,
         Instance,
         Keypoint,
+        LidarSeg,
         Log,
         Map,
         ObjectAnn,
@@ -167,6 +168,7 @@ class T4Devkit:
         self.instance: list[Instance] = tables[SchemaName.INSTANCE]
         self.sample_annotation: list[SampleAnnotation] = tables[SchemaName.SAMPLE_ANNOTATION]
         self.object_ann: list[ObjectAnn] = tables[SchemaName.OBJECT_ANN]
+        self.lidarseg: list[LidarSeg] = tables[SchemaName.LIDARSEG]
         self.keypoint: list[Keypoint] = tables[SchemaName.KEYPOINT]
         self.traffic_light: list[TrafficLight] = tables[SchemaName.TRAFFIC_LIGHT]
         self.route: list[Route] = tables[SchemaName.ROUTE]

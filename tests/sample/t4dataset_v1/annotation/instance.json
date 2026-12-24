@@ -2,7 +2,7 @@
   {
     "token": "instance_car",
     "name": "sample::0",
-    "index": null,
+    "index": 0,
     "category_token": "category_car",
     "nbr_annotations": 3,
     "first_annotation_token": "box0",

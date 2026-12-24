@@ -16,6 +16,7 @@ def test_generator_reproduces_sample(tmp_path: Path) -> None:
     make_sample_v1.write(tmp_path / "sample")
     paths = [
         *(f"annotation/{path.name}" for path in (SAMPLE_V1 / "annotation").glob("*.json")),
+        "annotation/lidarseg/LIDAR_TOP.parquet",
         "data/LIDAR_TOP/LIDAR_TOP.parquet",
         "map/lanelet2_map.osm",
     ]

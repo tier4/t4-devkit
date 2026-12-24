@@ -7,7 +7,7 @@ from t4_devkit.schema.v1 import SchemaName
 from ..checker import RecordsChecker, RuleID, RuleName, Severity
 from ..registry import CHECKERS
 from ..result import Reason
-from .files import lidar_column_values
+from .files import point_label_files, point_label_values
 
 if TYPE_CHECKING:
     from ..context import SanityContext
@@ -24,11 +24,12 @@ class REF306(RecordsChecker):
     name = RuleName("lidar-point-labels")
     severity = Severity.ERROR
     description = (
-        "In a LiDAR file, 'label' values are 'Category.index' values, and 'instance' values are "
-        "'Instance.index' values or -1 (no object)."
+        "In the point label files the 'LidarSeg' records name, 'label' values are "
+        "'Category.index' values, and 'instance' values are 'Instance.index' values or -1 (no "
+        "object)."
     )
     tables = (
-        SchemaName.SENSOR,
+        SchemaName.LIDARSEG,
         SchemaName.CATEGORY,
         SchemaName.INSTANCE,
     )
@@ -41,18 +42,15 @@ class REF306(RecordsChecker):
             | {i.index for i in context.load_records(SchemaName.INSTANCE).unwrap()},
         }
         failures = []
-        for sensor in context.load_records(SchemaName.SENSOR).unwrap():
-            if sensor.lidar is None or sensor.lidar.container.path is None:
-                continue
-            path = data_root.joinpath(sensor.lidar.container.path)
-            if not path.exists():
-                continue
+        records = context.load_records(SchemaName.LIDARSEG).unwrap()
+        for path in point_label_files(records, data_root):
             for column, known in indices.items():
-                values = lidar_column_values(path, column)
+                values = point_label_values(path, column)
                 if values is not None and not values <= known:
                     failures.append(
                         Reason(
-                            f"Sensor {sensor.channel}: '{column}' values {sorted(values - known)} not defined"
+                            f"{path.relative_to(data_root).as_posix()}: '{column}' values "
+                            f"{sorted(values - known)} not defined"
                         )
                     )
         return failures or None

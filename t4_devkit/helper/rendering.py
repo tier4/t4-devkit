@@ -433,7 +433,8 @@ class RenderingHelper:
                     break
 
                 pointcloud = RadarPointCloud.from_file(
-                    osp.join(self._t4.data_root, sample_data.filename)
+                    osp.join(self._t4.data_root, sample_data.filename),
+                    frame_index=sample_data.frame_index,
                 )
                 viewer.render_pointcloud(
                     seconds=microseconds2seconds(sample_data.timestamp),

@@ -5,9 +5,9 @@ T4Dataset 1.0 is the next major version of the dataset format. Datasets written 
 Main changes from 0.x:
 
 - Every dataset has a `manifest.json` that declares the schema version, identity, contents and checksums. It replaces `status.json`.
-- `sensor` and `calibrated_sensor` are merged into a single `sensor` table with a modality-specific block (`camera` or `lidar`).
+- `sensor` and `calibrated_sensor` are merged into a single `sensor` table with a modality-specific block (`camera`, `lidar` or `radar`).
 - `sample` lists every frame of the recording, not only the annotated ones; `sample.has_key_frame` and `sample_data.is_key_frame` mark the annotated ones. Every `sample_data` belongs to a sample.
-- Camera images are stored as one AV1 video per channel, and LiDAR point clouds as one Parquet file per channel. `sample_data.frame_index` addresses a frame inside that file.
+- Camera images are stored as one AV1 video per channel, and LiDAR point clouds and radar detections as one Parquet file per channel. `sample_data.frame_index` addresses a frame inside that file.
 - Every label row records how it was made: `annotation_type`, `provenance` and `confidence`.
 - New tables for planning and language data: `vehicle`, `route`, `scenario`, `caption`. `traffic_light` is keyed by the lanelet2 regulatory element.
 - Missing references are `null` instead of an empty string `""`.
@@ -25,12 +25,14 @@ Readers must read `manifest.json` first and check `schema_version` before readin
 └── <DATASET_VERSION>/
     ├── manifest.json        ...dataset identity, versions, contents and checksums
     ├── annotation/          ...schema tables in JSON format
+    │   └── lidarseg/        ...point-wise labels, one file per LiDAR channel, named by the `lidarseg` table
+    │       └── <LIDAR_CHANNEL>.parquet
     ├── data/                ...sensor data, one file per channel
     │   ├── <CAMERA_CHANNEL>/
     │   │   └── <CAMERA_CHANNEL>.mp4
     │   └── <LIDAR_CHANNEL>/
     │       └── <LIDAR_CHANNEL>.parquet
-    ├── input_bag/           ...original ROS bag file
+    ├── input_bag/           ...filtered and processed ROS bag file
     └── map/                 ...map files
 ```
 
@@ -50,7 +52,7 @@ manifest {
   "capabilities":                   <Capabilities> -- What the dataset contains.
   "annotation_specifications":      <{str: AnnotationSpecification}> -- Annotation specification per task.
   "tables":                         <{str: TableEntry}> -- Every table file, keyed by table name.
-  "assets":                         <[AssetEntry;N]> -- Every sensor, map and input bag file.
+  "assets":                         <[AssetEntry;N]> -- Every sensor, map, input bag and point label file.
   "provenance":                     <Provenance> -- Where the data came from.
   "project_id":                     <option[str]> -- Web.Auto project ID.
   "source_project_id":              <option[str]> -- Web.Auto source project ID.
@@ -58,6 +60,7 @@ manifest {
   "is_discontinuous":               <option[bool]> -- Whether the recording has gaps (= Web.Auto).
   "migrated_from_schema_version":   <option[str]> -- Source version if the dataset was migrated, e.g. "0.x". `null` for datasets produced as 1.0.
   "migration_notes":                <option[[str;N]]> -- Notes on anything lost or changed during migration.
+  "history":                        <option[[HistoryEntry;N]]> -- How this version derives from earlier ones, oldest first. `null` for a version produced from the rosbag.
 }
 ```
 
@@ -114,7 +117,7 @@ AssetEntry {
 }
 ```
 
-There is one `AssetEntry` per file, including each file in `input_bag/`.
+There is one `AssetEntry` per file under `data/`, `map/`, `input_bag/` and `annotation/lidarseg/`: each file of a folder (a rosbag, per-frame label files) has its own entry.
 
 ### `Provenance`
 
@@ -132,6 +135,19 @@ Provenance {
 }
 ```
 
+### `HistoryEntry`
+
+```json
+HistoryEntry {
+  "version":        <int> -- Version created by this step.
+  "from_version":   <int> -- Version it was derived from.
+  "created_at":     <str> -- When, ISO 8601.
+  "changes":        <str> -- What changed, e.g. "kognic_to_t4: detection3d labels replaced".
+}
+```
+
+A new version keeps `created_at` (the dataset's creation time from the rosbag) and appends one entry.
+
 ## Writing 1.0 Datasets
 
 `DatasetWriter` writes a 1.0 dataset folder. Data files go first, then the tables and `manifest.json`:
@@ -140,16 +156,36 @@ Provenance {
 >>> from t4_devkit.schema.v1 import DatasetWriter
 >>> writer = DatasetWriter("<DATASET_ID>/<DATASET_VERSION>")  # must not exist yet
 >>> path, frame_count = writer.write_lidar("LIDAR_TOP", frames, fields)  # one Parquet file
+>>> path, scan_count = writer.write_radar("RADAR_FRONT_CENTER", scans, fields)  # one Parquet file
 >>> video = writer.write_camera("CAM_FRONT", images, frame_rate=10)  # one AV1 video
+>>> path = writer.write_lidar_frame("LIDAR_TOP", 0, points, fields)  # or one .bin / .pcd per frame
+>>> path = writer.write_image("CAM_FRONT", 0, jpeg_bytes)  # or one .jpg / .png per frame
 >>> writer.copy("<OLD_DATASET>/map", "map")  # files kept as they are
 >>> manifest = writer.save(tables, manifest_info)  # tables, then manifest.json
 ```
 
-`save` lists every table and every file under `data/`, `map/` and `input_bag/` in `manifest.json`, with its hash. It computes `capabilities` from the tables, and adds t4-devkit to `generators`. `manifest_info` gives the other manifest fields (identity, provenance, migration notes).
+One file per channel is the default storage. The per-frame methods are the opt-in alternative for workflows that read files directly.
+
+Point-wise labels are written apart from the points, to `annotation/lidarseg/`: `write_point_labels(channel, frames)` for a Parquet channel (one frame of labels per frame of points, in the same order), `write_frame_point_labels(channel, filename, label)` for a frame of a per-frame channel (`filename` is the frame's `sample_data.filename`). Both return the path, which is the `filename` of the `lidarseg` record of each labeled frame; the caller writes these records.
+
+`save` lists every table and every file under `data/`, `map/`, `input_bag/` and `annotation/lidarseg/` in `manifest.json`, with its hash. It computes `capabilities` from the tables, and adds t4-devkit to `generators`. `manifest_info` gives the other manifest fields (identity, provenance, migration notes).
+
+## New Versions
+
+A dataset is never changed in place: a change (labels imported, metadata fixed) is a new version, `<DATASET_ID>/<N+1>`. `NewVersion` starts it from `<N>`: the files under `data/`, `map/`, `input_bag/` and `annotation/lidarseg/` are hard-linked (copied where a link is not possible, or with `link=False`), the tables are loaded for editing, and the manifest is carried over with a `history` entry:
+
+```python
+>>> from t4_devkit.schema.v1 import NewVersion, SchemaName
+>>> new = NewVersion("<DATASET_ID>/3", "out/<DATASET_ID>/4", changes="kognic_to_t4: detection3d labels replaced")
+>>> new.tables[SchemaName.SAMPLE_ANNOTATION] = annotations
+>>> manifest = new.save()
+```
+
+New point-wise labels are a new file: `new.writer.write_point_labels(channel, frames)` replaces the linked point label file of the channel in the new version only, and the point file stays the linked one. The `lidarseg` table then lists the frames the new file labels. To drop the labels of a channel, call `new.writer.remove_point_labels(channel)` and remove its `lidarseg` records.
 
 ## Migrating 0.x Datasets
 
-[`t4migrate`](../../cli/t4migrate.md) writes a 0.x dataset as a new 1.0 dataset: the tables as loaded below, and one Parquet file or AV1 video per channel. In Python, `V0Migrator` does the same:
+[`t4migrate`](../../cli/t4migrate.md) writes a 0.x dataset as a new 1.0 dataset: the tables as loaded below, and one Parquet file or AV1 video per channel (or the 0.x files as they are, with `--keep-pointclouds` / `--keep-images`). In Python, `V0Migrator` does the same:
 
 ```python
 >>> from t4_devkit.schema.v1 import V0Migrator
@@ -158,11 +194,13 @@ Provenance {
 
 Metadata 0.x does not store (vehicle, map ids, provenance, routes, ...) can be added by the caller before writing: change records through `migrator.tables(...)`, and pass `manifest_fields` (e.g. `provenance`, `project_id`) to `migrate()`.
 
+A channel's frames can come from elsewhere than the 0.x files, e.g. read from the rosbag again: give them to `migrate_lidar(sensor, frames, fields)` or `migrate_camera(sensor, images)` in the order of `channel_frames(sensor)` before `migrate()`, which writes the other channels. A LiDAR frame given must have the point count of its 0.x file, so that the point labels still apply.
+
 ## Loading 0.x Datasets
 
 `load_dataset()` reads a 0.x dataset (no `manifest.json`) by converting its tables to 1.0 records when loading, on a best-effort basis. Sensor data files stay as they are: one file per frame, and `sample_data.frame_index` is `null`.
 
-Every 0.x frame becomes a `sample`: the files of all channels with the same frame number (e.g. `00042.jpg` and `00042.pcd.bin`, as the 0.x converter names them) form one frame. 0.x samples, which are annotated frames only, keep their tokens; 0.x samples of the same frame (one per camera image in camera-only datasets) are merged into the earliest one. A frame with a 2D label is a key frame.
+Every 0.x frame becomes a `sample`: the files of all channels with the same frame number (e.g. `00042.jpg` and `00042.pcd.bin`, as the 0.x converter names them) form one frame. 0.x samples, which are annotated frames only, keep their tokens; 0.x samples of the same frame (one per camera image in camera-only datasets) are merged into the earliest one. A frame with a 2D label or point-wise labels is a key frame.
 
 Each 0.x `calibrated_sensor` row becomes a `sensor` row, keeping its token. The camera block takes its intrinsics and distortion from it, its size from `sample_data`, and the distortion model from the number of coefficients (0: `none`, 4: `equidistant`, 5: `plumb_bob`, 8: `rational_polynomial`). The LiDAR block is described from the first frame. The map is the dataset's own `map/` folder: `sha256` and `projector` are read from `map/lanelet2_map.osm` and `map/map_projector_info.yaml`, and map element ids (e.g. lamp ways) refer to it. An empty `log.data_captured` becomes the log's first sample time (ISO 8601, UTC).
 

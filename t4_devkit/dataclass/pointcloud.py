@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import os.path as osp
-import struct
-import warnings
 from abc import abstractmethod
-from typing import TYPE_CHECKING, ClassVar, Sequence, TypeVar
+from typing import TYPE_CHECKING, Sequence, TypeVar
 
 import numpy as np
 from attrs import define, field
@@ -281,124 +279,62 @@ class LidarPointCloud(PointCloud):
 
 @define
 class RadarPointCloud(PointCloud):
-    """A dataclass to represent radar pointcloud.
+    """A dataclass to represent one scan of a radar channel.
 
-    Placeholder carried over from nuScenes: `from_file` reads the nuScenes radar PCD layout
-    (18 fields). tier4_perception_dataset stores radar as `RadarTracks` JSON, which it does
-    not read, and radar is not part of 1.0 yet.
+    The number of rows depends on the radar model: one row per field of `sensor.radar.fields`.
 
     Attributes:
-        points (NDArrayFloat): Points matrix in the shape of (18, N).
+        points (NDArrayFloat): Detections matrix in the shape of (F, N). The first three rows
+            are x, y, z; the others are the radar's other fields.
+        fields (list[str]): Name of each row of `points`. Empty if not given.
     """
 
-    # class variables
-    invalid_states: ClassVar[list[int]] = [0]
-    dynprop_states: ClassVar[list[int]] = list(range(7))
-    ambig_states: ClassVar[list[int]] = [3]
+    points: NDArrayFloat = field(converter=np.array)
+    metainfo: PointCloudMetainfo | None = field(default=None)
+    fields: list[str] = field(factory=list, kw_only=True)
 
-    @staticmethod
-    def num_dims() -> int:
-        return 18
+    @points.validator
+    def _check_dims(self, attribute, value) -> None:
+        if value.shape[0] < 3:
+            raise ValueError(f"Expected at least 3 rows (x, y, z), but got {value.shape[0]}")
+
+    @fields.validator
+    def _check_fields(self, attribute, value) -> None:
+        if value and len(value) != self.points.shape[0]:
+            raise ValueError(f"{len(value)} field names for {self.points.shape[0]} rows")
+
+    def num_dims(self) -> int:
+        """Return the number of rows of this scan: one per field of its radar model.
+
+        Unlike the other point clouds, the number is not fixed by the class, so this is called
+        on an instance.
+        """
+        return self.points.shape[0]
 
     @classmethod
-    def from_file(
-        cls,
-        filepath: str,
-        invalid_states: list[int] | None = None,
-        dynprop_states: list[int] | None = None,
-        ambig_states: list[int] | None = None,
-        metainfo_filepath: str | None = None,
-    ) -> Self:
-        warnings.warn(
-            "T4 radar is not implemented: RadarPointCloud reads the nuScenes radar PCD layout only.",
-            stacklevel=2,
-        )
-        assert filepath.endswith(".pcd"), f"Unexpected filetype: {filepath}"
+    def from_file(cls, filepath: str, frame_index: int) -> Self:
+        """Create an object from the file of a radar channel.
 
-        metadata: list[str] = []
-        with open(filepath, "rb") as f:
-            for line in f:
-                line = line.strip().decode("utf-8")
-                metadata.append(line)
-                if line.startswith("DATA"):
-                    break
+        Args:
+            filepath (str): `.parquet` file of the channel.
+            frame_index (int): Scan to read (one row group per scan).
 
-            data_binary = f.read()
+        Returns:
+            Self instance. Its rows are x, y, z, then the other columns in file order.
 
-        # Get the header rows and check if they appear as expected.
-        assert metadata[0].startswith("#"), "First line must be comment"
-        assert metadata[1].startswith("VERSION"), "Second line must be VERSION"
-        sizes = metadata[3].split(" ")[1:]
-        types = metadata[4].split(" ")[1:]
-        counts = metadata[5].split(" ")[1:]
-        width = int(metadata[6].split(" ")[1])
-        height = int(metadata[7].split(" ")[1])
-        data = metadata[10].split(" ")[1]
-        feature_count = len(types)
-        assert width > 0
-        assert len([c for c in counts if c != c]) == 0, "Error: COUNT not supported!"
-        assert height == 1, "Error: height != 0 not supported!"
-        assert data == "binary"
+            A value that is null in the file is NaN.
 
-        # Lookup table for how to decode the binaries.
-        unpacking_lut = {
-            "F": {2: "e", 4: "f", 8: "d"},
-            "I": {1: "b", 2: "h", 4: "i", 8: "q"},
-            "U": {1: "B", 2: "H", 4: "I", 8: "Q"},
-        }
-        types_str = "".join([unpacking_lut[t][int(s)] for t, s in zip(types, sizes)])
-
-        # Decode each point.
-        offset = 0
-        point_count = width
-        points = []
-        for i in range(point_count):
-            point = []
-            for p in range(feature_count):
-                start_p = offset
-                end_p = start_p + int(sizes[p])
-                assert end_p < len(data_binary)
-                point_p = struct.unpack(types_str[p], data_binary[start_p:end_p])[0]
-                point.append(point_p)
-                offset = end_p
-            points.append(point)
-
-        # A NaN in the first point indicates an empty pointcloud.
-        point = np.array(points[0])
-        if np.any(np.isnan(point)):
-            metainfo = (
-                PointCloudMetainfo.from_file(metainfo_filepath)
-                if metainfo_filepath is not None
-                else None
-            )
-            return cls(np.zeros((feature_count, 0)), metainfo=metainfo)
-
-        # Convert to numpy matrix.
-        points = np.array(points).transpose()
-
-        # If no parameters are provided, use default settings.
-        invalid_states = cls.invalid_states if invalid_states is None else invalid_states
-        dynprop_states = cls.dynprop_states if dynprop_states is None else dynprop_states
-        ambig_states = cls.ambig_states if ambig_states is None else ambig_states
-
-        # Filter points with an invalid state.
-        valid = [p in invalid_states for p in points[-4, :]]
-        points = points[:, valid]
-
-        # Filter by dynProp.
-        valid = [p in dynprop_states for p in points[3, :]]
-        points = points[:, valid]
-
-        # Filter by ambig_state.
-        valid = [p in ambig_states for p in points[11, :]]
-        points = points[:, valid]
-
-        metainfo = (
-            PointCloudMetainfo.from_file(metainfo_filepath)
-            if metainfo_filepath is not None
-            else None
-        )
-        return cls(points, metainfo=metainfo)
+        Raises:
+            ValueError: If the file has no `x`, `y` or `z` column.
+        """
+        columns = load_pointcloud(filepath, frame_index=frame_index, keep_null=True)
+        position = ["x", "y", "z"]
+        missing = [name for name in position if name not in columns]
+        if missing:
+            raise ValueError(f"{filepath} has no column {missing}")
+        names = position + [name for name in columns if name not in position]
+        points = np.vstack([columns[name].astype(np.float32) for name in names])
+        return cls(points, fields=names)
 
 
 @define
@@ -407,8 +343,8 @@ class SegmentationPointCloud(PointCloud):
 
     Deprecated:
         Kept only for 0.x datasets, whose labels are a separate `.bin` file. In 1.0, labels are
-        columns of the LiDAR frame and come with `load_pointcloud()`; `T4Devkit` no longer
-        uses this class.
+        in the file the frame's `lidarseg` record names and come with `load_point_labels()`;
+        `T4Devkit` no longer uses this class.
 
     Attributes:
         points (NDArrayFloat): Points matrix in the shape of (4, N).
