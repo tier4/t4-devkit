@@ -31,7 +31,8 @@ class NewVersion:
     (another file system) the file is copied, and `link=False` copies everything. Versions are
     never changed in place, so linked files stay identical: new point labels are a new file,
     written with `writer.write_point_labels`, which replaces the link, and
-    `writer.remove_point_labels` removes it.
+    `writer.remove_point_labels` removes it. `writer.copy` also writes a new file in place of a
+    link.
 
     Examples:
         >>> new = NewVersion("<DATASET_ID>/3", "out/<DATASET_ID>/4", changes="kognic_to_t4: detection3d labels replaced")
@@ -80,10 +81,11 @@ class NewVersion:
 
     def manifest_info(self) -> dict[str, Any]:
         """Return the manifest fields of the new version: the source's, with the new `version`
-        and a `history` entry. `created_at` stays the dataset's creation time; files and
-        capabilities are recomputed by the writer."""
+        and a `history` entry. `created_at` stays the dataset's creation time; `schema_version`,
+        files and capabilities are set again by the writer, which writes the tables in the
+        format of this t4-devkit."""
         info = serialize_dataclass(self.source.manifest)
-        for name in ("tables", "assets", "capabilities"):
+        for name in ("schema_version", "tables", "assets", "capabilities"):
             del info[name]
         entry = {
             "version": self.version,

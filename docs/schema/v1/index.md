@@ -5,9 +5,9 @@ T4Dataset 1.0 is the next major version of the dataset format. Datasets written 
 Main changes from 0.x:
 
 - Every dataset has a `manifest.json` that declares the schema version, identity, contents and checksums. It replaces `status.json`.
-- `sensor` and `calibrated_sensor` are merged into a single `sensor` table with a modality-specific block (`camera` or `lidar`).
+- `sensor` and `calibrated_sensor` are merged into a single `sensor` table with a modality-specific block (`camera`, `lidar` or `radar`).
 - `sample` lists every frame of the recording, not only the annotated ones; `sample.has_key_frame` and `sample_data.is_key_frame` mark the annotated ones. Every `sample_data` belongs to a sample.
-- Camera images are stored as one AV1 video per channel, and LiDAR point clouds as one Parquet file per channel. `sample_data.frame_index` addresses a frame inside that file.
+- Camera images are stored as one AV1 video per channel, and LiDAR point clouds and radar detections as one Parquet file per channel. `sample_data.frame_index` addresses a frame inside that file.
 - Every label row records how it was made: `annotation_type`, `provenance` and `confidence`.
 - New tables for planning and language data: `vehicle`, `route`, `scenario`, `caption`. `traffic_light` is keyed by the lanelet2 regulatory element.
 - Missing references are `null` instead of an empty string `""`.
@@ -156,6 +156,7 @@ A new version keeps `created_at` (the dataset's creation time from the rosbag) a
 >>> from t4_devkit.schema.v1 import DatasetWriter
 >>> writer = DatasetWriter("<DATASET_ID>/<DATASET_VERSION>")  # must not exist yet
 >>> path, frame_count = writer.write_lidar("LIDAR_TOP", frames, fields)  # one Parquet file
+>>> path, scan_count = writer.write_radar("RADAR_FRONT_CENTER", scans, fields)  # one Parquet file
 >>> video = writer.write_camera("CAM_FRONT", images, frame_rate=10)  # one AV1 video
 >>> path = writer.write_lidar_frame("LIDAR_TOP", 0, points, fields)  # or one .bin / .pcd per frame
 >>> path = writer.write_image("CAM_FRONT", 0, jpeg_bytes)  # or one .jpg / .png per frame

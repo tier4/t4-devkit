@@ -87,6 +87,7 @@ def load_pointcloud(
     frame_index: int | None = None,
     fields: Sequence[tuple[str, str]] | None = None,
     columns: Sequence[str] | None = None,
+    keep_null: bool = False,
 ) -> dict[str, np.ndarray]:
     """Load one pointcloud frame as one array per point field, in the dtype stored in the file.
 
@@ -102,10 +103,12 @@ def load_pointcloud(
         fields (Sequence[tuple[str, str]] | None, optional): (name, dtype) of each point field
             of a `.bin` file, in order, e.g. from `sensor.lidar.fields`.
         columns (Sequence[str] | None, optional): Fields to return; all fields if None.
+        keep_null (bool, optional): Whether to return a `.parquet` column that is null on every
+            point of the frame. It is left out by default.
 
     Returns:
-        Arrays of shape (N,) keyed by field name, in file order. A `.parquet` column that is
-        null on every point of the frame is left out.
+        Arrays of shape (N,) keyed by field name, in file order. A null in a `.parquet` column
+        comes back as NaN, in a float array.
     """
     filepath = os.fspath(filepath)
     if filepath.endswith(".parquet"):
@@ -119,7 +122,7 @@ def load_pointcloud(
         return {
             name: frame[name].to_numpy()
             for name in frame.column_names
-            if frame.num_rows == 0 or frame[name].null_count < frame.num_rows
+            if keep_null or frame.num_rows == 0 or frame[name].null_count < frame.num_rows
         }
 
     if filepath.endswith(".pcd"):

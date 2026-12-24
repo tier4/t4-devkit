@@ -94,9 +94,14 @@ def test_lidar_pointcloud_num_points_and_dimension_validation() -> None:
 
 
 def test_radar_pointcloud_num_dims() -> None:
-    pointcloud = RadarPointCloud(points=np.zeros((18, 2)))
+    # the number of rows follows the radar model; only x, y, z are required
+    with pytest.raises(ValueError, match="at least 3 rows"):
+        RadarPointCloud(points=np.zeros((2, 2)))
+    with pytest.raises(ValueError, match="field names"):
+        RadarPointCloud(points=np.zeros((4, 2)), fields=["x", "y", "z"])
+    pointcloud = RadarPointCloud(points=np.zeros((5, 2)))
 
-    assert pointcloud.num_dims() == 18
+    assert pointcloud.num_dims() == 5
     assert pointcloud.num_points() == 2
 
 

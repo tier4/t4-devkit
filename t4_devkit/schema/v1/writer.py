@@ -4,7 +4,7 @@ import importlib.metadata
 import json
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np
 import pypcd4
@@ -85,6 +85,49 @@ class DatasetWriter:
         path = self._data_path(channel, "parquet")
         frame_count = save_pointcloud(self.output_root / path, frames, fields, **kwargs)
         return path, frame_count
+
+    def write_radar(
+        self,
+        channel: str,
+        frames: Iterable[Mapping[str, np.ndarray]],
+        fields: Sequence[tuple[str, str]],
+        **kwargs: Any,
+    ) -> tuple[str, int]:
+        """Write the scans of a radar channel to `data/<CHANNEL>/<CHANNEL>.parquet`.
+
+        Args:
+            channel (str): Channel name.
+            frames (Iterable[Mapping[str, np.ndarray]]): Detection fields per scan.
+            fields (Sequence[tuple[str, str]]): (name, dtype) of each column.
+            **kwargs: Options of `save_pointcloud`.
+
+        Returns:
+            The path relative to the dataset root and the number of scans.
+
+        Raises:
+            FileExistsError: If the channel's file is already written.
+            ValueError: If `fields` lacks `x`, `y` or `z`, or a scan lacks a field.
+        """
+        names = [name for name, _ in fields]
+        missing = [name for name in ("x", "y", "z") if name not in names]
+        if missing:
+            raise ValueError(f"{channel}: a radar channel needs the fields {missing}")
+        return self.write_lidar(
+            channel, self._complete_scans(channel, frames, names), fields, **kwargs
+        )
+
+    def _complete_scans(
+        self, channel: str, frames: Iterable[Mapping[str, np.ndarray]], names: Sequence[str]
+    ) -> Iterator[Mapping[str, np.ndarray]]:
+        """Yields the scans of a radar channel, refusing one that lacks a field.
+
+        A radar column has no nulls, unlike a LiDAR column.
+        """
+        for index, frame in enumerate(frames):
+            missing = [name for name in names if frame.get(name) is None]
+            if missing:
+                raise ValueError(f"{channel}: scan {index} has no values for {missing}")
+            yield frame
 
     def write_point_labels(
         self,
@@ -254,15 +297,23 @@ class DatasetWriter:
     def copy(self, source: PathLike, path: str) -> None:
         """Copy a file or folder as it is, e.g. the map, `input_bag/` or sensor data.
 
+        A file that already exists at the destination is replaced by a new file. It is never
+        written into, because in a new version it may be a hard link to the previous version's
+        file.
+
         Args:
             source (PathLike): File or folder to copy.
             path (str): Destination relative to the dataset root.
+
+        Raises:
+            FileExistsError: If `source` is a folder and the destination exists.
         """
         destination = self.output_root / path
         destination.parent.mkdir(parents=True, exist_ok=True)
         if Path(source).is_dir():
             shutil.copytree(source, destination)
         else:
+            destination.unlink(missing_ok=True)
             shutil.copy2(source, destination)
 
     def save(
