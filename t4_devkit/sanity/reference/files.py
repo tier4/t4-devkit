@@ -20,7 +20,8 @@ if TYPE_CHECKING:
     from t4_devkit.schema.v1 import LidarSeg, SampleData, Sensor
 
 __all__ = [
-    "describe_lidar_file",
+    "describe_point_file",
+    "describe_radar_file",
     "describe_point_label_file",
     "describe_frame_point_labels",
     "point_labels_filename",
@@ -33,11 +34,28 @@ __all__ = [
 ]
 
 
-def describe_lidar_file(sensor: Sensor, path: Path) -> list[Reason]:
-    """Return the differences between a LiDAR Parquet file and its sensor row (columns, dtypes,
-    frames)."""
-    declared = [(field.name, field.dtype) for field in sensor.lidar.fields]
+def describe_point_file(sensor: Sensor, path: Path) -> list[Reason]:
+    """Return the differences between the Parquet file of a LiDAR or radar channel and its
+    sensor row (columns, dtypes, frames)."""
+    declared = [(field.name, field.dtype) for field in (sensor.lidar or sensor.radar).fields]
     return _describe_parquet(sensor, pq.ParquetFile(path), declared, "")
+
+
+def describe_radar_file(sensor: Sensor, path: Path) -> list[Reason]:
+    """Return what the Parquet file of a radar channel lacks beyond `describe_point_file`: the
+    `x`, `y`, `z` columns every radar has, and a value on every detection."""
+    parquet = pq.ParquetFile(path)
+    failures = []
+    missing = [name for name in ("x", "y", "z") if name not in parquet.schema_arrow.names]
+    if missing:
+        failures.append(Reason(f"Sensor {sensor.channel}: no column {missing}"))
+    with_nulls = set()
+    for i in range(parquet.num_row_groups):
+        scan = parquet.read_row_group(i)
+        with_nulls.update(name for name in scan.column_names if scan[name].null_count)
+    if with_nulls:
+        failures.append(Reason(f"Sensor {sensor.channel}: nulls in columns {sorted(with_nulls)}"))
+    return failures
 
 
 def describe_point_label_file(
@@ -211,19 +229,21 @@ def partly_labeled_frames(path: Path) -> list[int]:
 def _describe_parquet(
     sensor: Sensor, parquet: pq.ParquetFile, declared: list[tuple[str, str]], what: str
 ) -> list[Reason]:
-    """Return the differences of a Parquet file of a LiDAR channel with the columns and dtypes
-    it should have and with the channel's frame count. `what` names the file in the reasons."""
+    """Return the differences of a Parquet file of a LiDAR or radar channel with the columns and
+    dtypes it should have and with the channel's frame count. `what` names the file in the
+    reasons."""
     columns = [(field.name, _numpy_dtype(field.type)) for field in parquet.schema_arrow]
     failures = []
     if columns != declared:
         failures.append(
             Reason(f"Sensor {sensor.channel}: {what}columns {columns}, declared {declared}")
         )
-    if parquet.num_row_groups != sensor.lidar.container.frame_count:
+    frame_count = (sensor.lidar or sensor.radar).container.frame_count
+    if parquet.num_row_groups != frame_count:
         failures.append(
             Reason(
                 f"Sensor {sensor.channel}: {parquet.num_row_groups} {what}row groups, "
-                f"'frame_count' {sensor.lidar.container.frame_count}"
+                f"'frame_count' {frame_count}"
             )
         )
     return failures

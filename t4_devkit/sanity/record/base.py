@@ -7,7 +7,7 @@ from returns.maybe import Maybe, Nothing, Some
 from returns.pipeline import is_successful
 
 from t4_devkit.schema import SchemaName
-from t4_devkit.schema.v1 import Capabilities, FileFormat, LidarContainerFormat
+from t4_devkit.schema.v1 import Capabilities, FileFormat, PointCloudContainerFormat
 from t4_devkit.schema.v1 import SchemaName as V1SchemaName
 
 from ..checker import Checker
@@ -68,26 +68,26 @@ def channel_file(sensor: Sensor) -> tuple[str, int] | None:
     frame."""
     if sensor.camera is not None and sensor.camera.video is not None:
         return sensor.camera.video.path, sensor.camera.video.frame_count
-    if sensor.lidar is not None and sensor.lidar.container.path is not None:
-        return sensor.lidar.container.path, sensor.lidar.container.frame_count
+    points = sensor.lidar or sensor.radar
+    if points is not None and points.container.path is not None:
+        return points.container.path, points.container.frame_count
     return None
 
 
 def frame_formats(sensor: Sensor) -> set[str]:
-    """Return the `sample_data.fileformat` values a sensor's storage allows (any for radar,
-    undefined in 1.0)."""
+    """Return the `sample_data.fileformat` values a sensor's storage allows."""
     if sensor.camera is not None:
         if sensor.camera.video is not None:
             return {FileFormat.AV1_MP4.value}
         return {FileFormat.JPG.value, FileFormat.PNG.value}
     if sensor.lidar is not None:
         lidar_formats = {
-            LidarContainerFormat.PARQUET: {FileFormat.PARQUET.value},
-            LidarContainerFormat.PCD: {FileFormat.PCD.value},
-            LidarContainerFormat.BIN: {FileFormat.BIN.value, FileFormat.PCDBIN.value},
+            PointCloudContainerFormat.PARQUET: {FileFormat.PARQUET.value},
+            PointCloudContainerFormat.PCD: {FileFormat.PCD.value},
+            PointCloudContainerFormat.BIN: {FileFormat.BIN.value, FileFormat.PCDBIN.value},
         }
         return lidar_formats[sensor.lidar.container.format]
-    return {fileformat.value for fileformat in FileFormat}
+    return {FileFormat.PARQUET.value}  # radar
 
 
 def capability_items(capabilities: Capabilities) -> set[str]:

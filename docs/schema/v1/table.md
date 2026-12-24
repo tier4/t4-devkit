@@ -71,7 +71,7 @@ sample_data {
   "filename":         <str> -- Path to the channel file (video or point cloud container), or to a per-frame file for datasets that keep 0.x files.
   "frame_index":      <option[int]> -- Index of the frame inside the channel file, starting at 0. `null` for per-frame files.
   "fileformat":       <enum["jpg", "png", "pcd", "bin", "pcd.bin", "av1_mp4", "parquet"]> -- Format of the file.
-  "num_points":       <option[int]> -- Number of points in the frame. LiDAR only.
+  "num_points":       <option[int]> -- Number of points in the frame. LiDAR and radar only.
   "timestamp":        <int> -- Unix timestamp in microseconds (ROS header stamp of this observation).
   "is_key_frame":     <bool> -- Whether this frame was annotated. Per channel: in one sample, a camera may be annotated and another not.
   "is_valid":         <bool> -- `false` if the frame has a sensor drop or synchronization failure.
@@ -122,7 +122,7 @@ sensor {
   "rotation":         <[float;4]> -- Sensor orientation relative to base_link, as quaternion (w, x, y, z).
   "camera":           <option[Camera]> -- Present when `modality` is "camera".
   "lidar":            <option[Lidar]> -- Present when `modality` is "lidar".
-  "radar":            <option[object]> -- Not defined in 1.0.
+  "radar":            <option[Radar]> -- Present when `modality` is "radar".
   "hardware":         <option[Hardware]> -- Sensor hardware identity.
 }
 ```
@@ -163,6 +163,21 @@ Lidar {
   "is_undistorted":   <bool> -- Whether points are motion and scan compensated.
 }
 ```
+
+```json
+Radar {
+  "container": {
+    "format":         <enum["parquet"]> -- File format.
+    "path":           <str> -- Path to the file, e.g. "data/RADAR_FRONT_CENTER/RADAR_FRONT_CENTER.parquet".
+    "frame_count":    <int> -- Number of scans.
+    "compression":    <str> -- Compression profile, e.g. "zstd".
+  }
+  "fields":           <[{"name": str, "dtype": str};N]> -- Detection fields in column order, e.g. {"name": "range_rate", "dtype": "float32"}. Always includes "x", "y", "z".
+  "frame_id":         <str> -- Coordinate frame of the stored detections, the radar's own, e.g. "front_center/radar_link".
+}
+```
+
+See [Radar](data.md#radar) for the file and the fields of each radar model.
 
 ```json
 Hardware {
