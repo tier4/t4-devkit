@@ -54,8 +54,10 @@ def view_points(
             D = np.insert(D, len(D), 0)
         k1, k2, p1, p2, k3, k4, k5, k6, s1, s2, s3, s4, tau_x, tau_y = D
 
-        x_ = points[0]
-        y_ = points[1]
+        # the distortion model is defined on the normalized image plane (z = 1)
+        depth = points[2]
+        x_ = points[0] / depth
+        y_ = points[1] / depth
         r2 = x_**2 + y_**2
         f1 = (1 + k1 * r2 + k2 * r2**2 + k3 * r2**3) / (1 + k4 * r2 + k5 * r2**2 + k6 * r2**3)
         f2 = x_ * y_
@@ -91,7 +93,7 @@ def view_points(
 
         u = viewpad[0, 0] * x__ + viewpad[0, 2]
         v = viewpad[1, 1] * y__ + viewpad[1, 2]
-        points = np.stack([u, v, points[2, :]], axis=0)
+        points = np.stack([u * depth, v * depth, depth], axis=0)
     else:
         points = np.dot(viewpad, points)
         points = points[:3, :]
