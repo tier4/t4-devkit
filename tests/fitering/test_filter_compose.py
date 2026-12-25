@@ -15,6 +15,19 @@ def test_composite_filter_with_default_params(dummy_box3ds, dummy_box2ds, dummy_
     assert len(answer2d) == len(dummy_box2ds)
 
 
+def test_composite_filter_with_default_params_keeps_stationary_box(dummy_box3d, dummy_tf_buffer):
+    box_filter = BoxFilter(FilterParams(), dummy_tf_buffer)
+
+    # a parked object: zero velocity
+    dummy_box3d.velocity = (0.0, 0.0, 0.0)
+    assert box_filter([dummy_box3d]) == [dummy_box3d]
+
+    # an object at the origin of `base_link`: zero distance
+    dummy_box3d.velocity = (1.0, 1.0, 1.0)
+    dummy_box3d.position = (0.0, 0.0, 0.0)
+    assert box_filter([dummy_box3d]) == [dummy_box3d]
+
+
 def test_composite_filter(dummy_box3ds, dummy_box2ds, dummy_tf_buffer) -> None:
     """Test `BoxFilter` compositing the box filters.
 

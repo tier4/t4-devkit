@@ -109,6 +109,21 @@ def test_filter_by_speed(dummy_box3ds) -> None:
     assert len(answer) == 3
 
 
+def test_filter_by_speed_includes_min_speed(dummy_box3d) -> None:
+    dummy_box3d.velocity = (0.0, 0.0, 0.0)
+
+    assert FilterBySpeed(min_speed=0.0, max_speed=2.0)(dummy_box3d)
+    assert not FilterBySpeed(min_speed=0.5, max_speed=2.0)(dummy_box3d)
+
+
+def test_filter_by_distance_includes_min_distance(dummy_box3d, dummy_tf_buffer) -> None:
+    dummy_box3d.position = (0.0, 0.0, 0.0)
+    tf_matrix = dummy_tf_buffer.lookup_transform(dummy_box3d.frame_id, "base_link")
+
+    assert FilterByDistance(min_distance=0.0, max_distance=10.0)(dummy_box3d, tf_matrix)
+    assert not FilterByDistance(min_distance=1.0, max_distance=10.0)(dummy_box3d, tf_matrix)
+
+
 def test_filter_by_num_points(dummy_box3ds) -> None:
     """Test `FilterByNumPoints`.
 

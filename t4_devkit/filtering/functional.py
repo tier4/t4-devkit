@@ -141,7 +141,7 @@ class FilterByDistance(BaseBoxFilter):
         if box_distance is None:
             return True
         else:
-            return self.min_distance < box_distance and box_distance < self.max_distance
+            return self.min_distance <= box_distance and box_distance < self.max_distance
 
 
 class FilterByRegion(BaseBoxFilter):
@@ -209,7 +209,7 @@ class FilterBySpeed(BaseBoxFilter):
             return True
         else:
             speed = np.linalg.norm(box.velocity)
-            return self.min_speed < speed and speed < self.max_speed
+            return self.min_speed <= speed and speed < self.max_speed
 
 
 class FilterByNumPoints(BaseBoxFilter):
