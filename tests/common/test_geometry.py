@@ -50,6 +50,59 @@ def test_view_points_by_orthographic_projection() -> None:
     assert np.allclose(project, expect)
 
 
+def test_view_points_with_zero_distortion_matches_no_distortion() -> None:
+    points = np.array(
+        [
+            [1.0, -2.0, 0.3],
+            [0.5, 1.0, -0.2],
+            [10.0, 20.0, 1.0],
+        ]
+    )
+    intrinsic = np.array(
+        [
+            [1000.0, 0.0, 960.0],
+            [0.0, 1000.0, 540.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+
+    for normalize in (True, False):
+        project = view_points(points, intrinsic, np.zeros(5), normalize=normalize)
+        expect = view_points(points, intrinsic, normalize=normalize)
+        assert np.allclose(project, expect)
+
+
+def test_view_points_with_distortion_at_depth() -> None:
+    # same rays as test_view_points_with_distortion, 10 m away
+    points = np.array(
+        [
+            [5.0, -5.0],
+            [5.0, -5.0],
+            [10.0, 10.0],
+        ]
+    )
+    intrinsic = np.array(
+        [
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+        ]
+    )
+    distortion = np.array([0.1, 0.01, 0.01, 0.01, 0.001])
+
+    project = view_points(points, intrinsic, distortion)
+
+    expect = np.array(
+        [
+            [0.5413125, -0.5113125],
+            [0.5413125, -0.5113125],
+            [1.0, 1.0],
+        ]
+    )
+
+    assert np.allclose(project, expect)
+
+
 def test_view_points_with_distortion() -> None:
     points = np.array(
         [
