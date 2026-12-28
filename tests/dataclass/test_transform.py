@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from pyquaternion import Quaternion
 
 from t4_devkit.dataclass.transform import HomogeneousMatrix
@@ -47,6 +48,18 @@ def test_tf_buffer(dummy_tf_buffer) -> None:
             ],
         ),
     )
+
+
+def test_tf_buffer_reverse_lookup(dummy_tf_buffer) -> None:
+    map2ego = dummy_tf_buffer.lookup_transform(src="map", dst="base_link")
+    assert map2ego is not None
+    assert map2ego.src == "map"
+    assert map2ego.dst == "base_link"
+    assert np.allclose(map2ego.position, (-1, -1, -1))
+
+    cam2ego = HomogeneousMatrix((2, 2, 2), (1, 0, 0, 0), src="camera", dst="base_link")
+    with pytest.raises(ValueError):
+        map2ego.dot(cam2ego)
 
 
 def test_homogeneous_matrix_transform() -> None:
@@ -128,6 +141,9 @@ def test_homogenous_matrix_inv():
     )
     ego2map = HomogeneousMatrix.from_matrix(matrix, src="base_link", dst="map")
     inv = ego2map.inv()
+    assert inv.src == "map"
+    assert inv.dst == "base_link"
+    assert np.allclose(ego2map.dot(inv).matrix, np.eye(4))
     assert np.allclose(
         inv.matrix,
         np.array(
